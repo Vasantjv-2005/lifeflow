@@ -62,9 +62,9 @@ export function CareerScenarioStudioView({
   scenarios,
 }: CareerScenarioStudioProps) {
   // Find the three purpose-driven scenarios
-  const optimisticScenario = scenarios.find((s) => s.type === "optimistic")
-  const realisticScenario = scenarios.find((s) => s.type === "realistic")
-  const pessimisticScenario = scenarios.find((s) => s.type === "pessimistic")
+  const optimisticScenario = scenarios.find((s) => s.type === "optimistic") || scenarios[0]
+  const realisticScenario = scenarios.find((s) => s.type === "realistic") || scenarios[1]
+  const pessimisticScenario = scenarios.find((s) => s.type === "pessimistic") || scenarios[2]
 
   const learningRoadmap: LearningRoadmap | undefined = optimisticScenario?.learningRoadmap
   const interviewPrep: InterviewPreparation | undefined = realisticScenario?.interviewPreparation
@@ -130,12 +130,18 @@ export function CareerScenarioStudioView({
   // Count completed learning milestones
   const totalChecklistItems = useMemo(() => {
     let count = 0
-    if (learningRoadmap?.stages) count += learningRoadmap.stages.length
-    if (interviewPrep?.subjects) {
+    if (learningRoadmap?.stages?.length) {
+      count += learningRoadmap.stages.length
+    } else if (optimisticScenario?.steps?.length) {
+      count += optimisticScenario.steps.length
+    }
+    if (interviewPrep?.subjects?.length) {
       interviewPrep.subjects.forEach((s) => (count += s.checklist.length))
+    } else if (realisticScenario?.steps?.length) {
+      count += realisticScenario.steps.length
     }
     return count
-  }, [learningRoadmap, interviewPrep])
+  }, [learningRoadmap, interviewPrep, optimisticScenario, realisticScenario])
 
   const completedCount = useMemo(() => {
     return Object.values(completedItems).filter(Boolean).length
@@ -313,29 +319,36 @@ export function CareerScenarioStudioView({
                   OPTIMISTIC PATHWAY &bull; COMPREHENSIVE CURRICULUM
                 </span>
                 <h3 style={{ fontSize: 20, fontWeight: 700, margin: "2px 0 6px", color: "#282521" }}>
-                  Your Complete Learning Roadmap
+                  {optimisticScenario?.name || "Your Complete Learning Roadmap"}
                 </h3>
                 <p style={{ fontSize: 13, color: "#6f685d", margin: 0 }}>
-                  {learningRoadmap?.overview || "Master the exact technical skills and tools in the right sequence with practical hands-on exercises."}
+                  {learningRoadmap?.overview ||
+                    optimisticScenario?.description ||
+                    "Master the exact technical skills and tools in the right sequence with practical hands-on exercises."}
                 </p>
               </div>
 
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <div style={{ background: "#f8fbf6", border: "1px solid #dceed6", padding: "6px 12px", borderRadius: 6, fontSize: 12 }}>
                   <Clock size={13} style={{ display: "inline-block", marginRight: 4, verticalAlign: -2, color: "#2e7d32" }} />
-                  <strong>Timeline:</strong> {learningRoadmap?.estimatedLearningTime || "6 to 8 Months"}
+                  <strong>Timeline:</strong> {learningRoadmap?.estimatedLearningTime || optimisticScenario?.expectedTimeline || "6 to 8 Months"}
                 </div>
                 <div style={{ background: "#fbf8f2", border: "1px solid #ebd9be", padding: "6px 12px", borderRadius: 6, fontSize: 12 }}>
                   <Target size={13} style={{ display: "inline-block", marginRight: 4, verticalAlign: -2, color: "#8c6e3b" }} />
-                  <strong>Commitment:</strong> {learningRoadmap?.dailyCommitment || "1.5 - 2 hrs/day"}
+                  <strong>Risk / Commitment:</strong>{" "}
+                  {learningRoadmap?.dailyCommitment ||
+                    (optimisticScenario?.riskLevel
+                      ? `${optimisticScenario.riskLevel.toUpperCase()} Risk`
+                      : "1.5 - 2 hrs/day")}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* STAGES LIST */}
+          {/* STAGES LIST (legacy structured curriculum OR dynamic LLM scenario steps + outcomes) */}
+          {learningRoadmap?.stages?.length ? (
           <div style={{ display: "grid", gap: 14 }}>
-            {learningRoadmap?.stages.map((stage) => {
+            {learningRoadmap.stages.map((stage) => {
               const isExpanded = expandedStages[stage.stageNumber] ?? true
               const stageKey = `stage-${stage.stageNumber}`
               const isDone = completedItems[stageKey]
@@ -571,6 +584,18 @@ export function CareerScenarioStudioView({
               )
             })}
           </div>
+          ) : (
+            <ScenarioStepsAndOutcomesPanel
+              scenario={optimisticScenario}
+              prefix="opt"
+              stepLabel="STEP"
+              emptyMessage="No learning roadmap steps were found for this decision yet. Click Generate Scenarios to create a tailored curriculum."
+              completedItems={completedItems}
+              toggleItem={toggleItem}
+              expandedStages={expandedStages}
+              toggleStage={toggleStage}
+            />
+          )}
         </section>
       )}
 
@@ -585,10 +610,12 @@ export function CareerScenarioStudioView({
               REALISTIC SCENARIO &bull; ENTRY-LEVEL EVALUATION SYLLABUS
             </span>
             <h3 style={{ fontSize: 20, fontWeight: 700, margin: "2px 0 6px", color: "#282521" }}>
-              Your Interview Preparation Syllabus
+              {realisticScenario?.name || "Your Interview Preparation Syllabus"}
             </h3>
             <p style={{ fontSize: 13, color: "#6f685d", margin: 0 }}>
-              {interviewPrep?.overview || "Everything evaluated during technical screening, hands-on tests, and HR interviews."}
+              {interviewPrep?.overview ||
+                realisticScenario?.description ||
+                "Everything evaluated during technical screening, hands-on tests, and HR interviews."}
             </p>
             <div style={{ marginTop: 12, padding: "8px 12px", background: "#fbf6ec", border: "1px solid #eadbbd", borderRadius: 6, fontSize: 12, color: "#8c6e3b" }}>
               <strong>Notice:</strong> This syllabus represents standard industry hiring standards. LifeFlow does not guarantee interview offers or employment results.
@@ -612,9 +639,10 @@ export function CareerScenarioStudioView({
             </div>
           )}
 
-          {/* SUBJECT-WISE SYLLABUS LIST */}
+          {/* SUBJECT-WISE SYLLABUS LIST (or dynamic LLM realistic steps + outcomes) */}
+          {interviewPrep?.subjects?.length ? (
           <div style={{ display: "grid", gap: 14 }}>
-            {interviewPrep?.subjects.map((subj, idx) => {
+            {interviewPrep.subjects.map((subj, idx) => {
               const isExpanded = expandedSubjects[subj.subjectName] ?? true
 
               return (
@@ -808,6 +836,18 @@ export function CareerScenarioStudioView({
               )
             })}
           </div>
+          ) : (
+            <ScenarioStepsAndOutcomesPanel
+              scenario={realisticScenario}
+              prefix="real"
+              stepLabel="TOPIC"
+              emptyMessage="No interview preparation steps were found for this decision yet. Click Generate Scenarios to build a tailored syllabus."
+              completedItems={completedItems}
+              toggleItem={toggleItem}
+              expandedStages={expandedStages}
+              toggleStage={toggleStage}
+            />
+          )}
 
           {/* HR & Resume Preparation Advice */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 14 }}>
@@ -856,14 +896,17 @@ export function CareerScenarioStudioView({
               PESSIMISTIC SCENARIO &bull; REAL-WORLD OPPORTUNITIES &amp; BACKUP PLAN
             </span>
             <h3 style={{ fontSize: 20, fontWeight: 700, margin: "2px 0 6px", color: "#282521" }}>
-              Practical Experience, Internships &amp; Stepping Stones
+              {pessimisticScenario?.name || "Practical Experience, Internships & Stepping Stones"}
             </h3>
             <p style={{ fontSize: 13, color: "#6f685d", margin: 0 }}>
-              {opportunities?.overview || "If you struggle to break in directly, here are 3 verified portfolio projects, live entry-level internship search links, and an alternative recovery strategy."}
+              {opportunities?.overview ||
+                pessimisticScenario?.description ||
+                "If you struggle to break in directly, here are 3 verified portfolio projects, live entry-level internship search links, and an alternative recovery strategy."}
             </p>
           </div>
 
-          {/* SECTION A: PRACTICAL PROJECTS (Beginner, Intermediate, Advanced) */}
+          {/* SECTION A: PRACTICAL PROJECTS OR DYNAMIC PESSIMISTIC STEPS & OUTCOMES */}
+          {opportunities?.projects?.length ? (
           <div style={{ background: "#ffffff", border: "1px solid #ebd9be", borderRadius: 10, padding: 20 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
               <FolderGit2 size={18} color="#8c6e3b" />
@@ -878,7 +921,7 @@ export function CareerScenarioStudioView({
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 14 }}>
-              {opportunities?.projects.map((proj, pIdx) => (
+              {opportunities.projects.map((proj, pIdx) => (
                 <div
                   key={pIdx}
                   style={{
@@ -946,6 +989,18 @@ export function CareerScenarioStudioView({
               ))}
             </div>
           </div>
+          ) : (
+            <ScenarioStepsAndOutcomesPanel
+              scenario={pessimisticScenario}
+              prefix="pess"
+              stepLabel="PLAN"
+              emptyMessage="No projects or contingency steps were found for this decision yet. Click Generate Scenarios to generate a practical plan."
+              completedItems={completedItems}
+              toggleItem={toggleItem}
+              expandedStages={expandedStages}
+              toggleStage={toggleStage}
+            />
+          )}
 
           {/* SECTION B: INTERNSHIP OPPORTUNITIES (LinkedIn, Naukri, Wellfound) */}
           <div style={{ background: "#ffffff", border: "1px solid #ebd9be", borderRadius: 10, padding: 20 }}>
@@ -1236,6 +1291,226 @@ export function CareerScenarioStudioView({
             </div>
           )}
         </section>
+      )}
+    </div>
+  )
+}
+
+function ScenarioStepsAndOutcomesPanel({
+  scenario,
+  prefix,
+  stepLabel,
+  emptyMessage,
+  completedItems,
+  toggleItem,
+  expandedStages,
+  toggleStage,
+}: {
+  scenario?: Scenario
+  prefix: string
+  stepLabel: string
+  emptyMessage: string
+  completedItems: Record<string, boolean>
+  toggleItem: (id: string) => void
+  expandedStages: Record<number, boolean>
+  toggleStage: (idx: number) => void
+}) {
+  const steps = Array.isArray(scenario?.steps) ? scenario.steps : []
+  const outcomes = Array.isArray(scenario?.outcomes) ? scenario.outcomes : []
+
+  if (!steps.length && !outcomes.length) {
+    return (
+      <div
+        style={{
+          background: "#ffffff",
+          border: "1px dashed #d6cab7",
+          borderRadius: 10,
+          padding: "28px 20px",
+          textAlign: "center",
+          color: "#6f685d",
+          fontSize: 13.5,
+        }}
+      >
+        <AlertCircle size={22} style={{ color: "#8c6e3b", margin: "0 auto 8px", display: "block" }} />
+        <strong style={{ display: "block", color: "#282521", marginBottom: 4 }}>
+          No curriculum steps generated yet
+        </strong>
+        <span>{emptyMessage}</span>
+      </div>
+    )
+  }
+
+  return (
+    <div style={{ display: "grid", gap: 14 }}>
+      {steps.map((step, idx) => {
+        const stepNum = step.stepNumber || idx + 1
+        const stepKey = `${prefix}-step-${stepNum}`
+        const expandKey = (prefix === "opt" ? 0 : prefix === "real" ? 100 : 200) + stepNum
+        const isExpanded = expandedStages[expandKey] ?? true
+        const isDone = Boolean(completedItems[stepKey])
+
+        return (
+          <article
+            key={stepKey}
+            style={{
+              background: "#ffffff",
+              border: isDone ? "1px solid #a7f3d0" : "1px solid #e5dfd5",
+              borderRadius: 10,
+              overflow: "hidden",
+              boxShadow: "0 1px 3px rgba(0,0,0,0.03)",
+            }}
+          >
+            <div
+              onClick={() => toggleStage(expandKey)}
+              style={{
+                background: isDone ? "#f0fdf4" : "#faf8f5",
+                padding: "16px 20px",
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                borderBottom: isExpanded ? "1px solid #ebd9be" : "none",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    toggleItem(stepKey)
+                  }}
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: 6,
+                    border: isDone ? "2px solid #10b981" : "2px solid #c2b8a7",
+                    background: isDone ? "#10b981" : "#ffffff",
+                    color: "#ffffff",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    padding: 0,
+                    flexShrink: 0,
+                  }}
+                  title={isDone ? "Mark incomplete" : "Mark complete"}
+                >
+                  {isDone && <Check size={16} />}
+                </button>
+
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span
+                      style={{
+                        background: "#8c6e3b",
+                        color: "#ffffff",
+                        fontSize: 10,
+                        fontWeight: 700,
+                        padding: "2px 7px",
+                        borderRadius: 4,
+                      }}
+                    >
+                      {stepLabel} {stepNum}
+                    </span>
+                    {step.timeframe && (
+                      <span style={{ fontSize: 11, color: "#8c6e3b", fontWeight: 600 }}>
+                        {step.timeframe}
+                      </span>
+                    )}
+                  </div>
+                  <h4 style={{ fontSize: 16, fontWeight: 700, margin: "3px 0 0", color: "#282521" }}>
+                    {step.title}
+                  </h4>
+                </div>
+              </div>
+
+              {isExpanded ? <ChevronDown size={18} color="#8c6e3b" /> : <ChevronRight size={18} color="#8c6e3b" />}
+            </div>
+
+            {isExpanded && (
+              <div style={{ padding: "18px 20px", display: "grid", gap: 12 }}>
+                {step.description && (
+                  <p style={{ fontSize: 13.5, color: "#443e37", lineHeight: 1.6, margin: 0 }}>
+                    {step.description}
+                  </p>
+                )}
+
+                {(step.whatToDo || step.howToDoIt) && (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
+                    {step.whatToDo && (
+                      <div style={{ background: "#fefbf6", border: "1px solid #ebd9be", borderRadius: 8, padding: 12 }}>
+                        <strong style={{ fontSize: 11.5, color: "#8c6e3b", display: "block", marginBottom: 4, textTransform: "uppercase" }}>
+                          What To Do
+                        </strong>
+                        <p style={{ margin: 0, fontSize: 12.5, color: "#544b3f", lineHeight: 1.5 }}>{step.whatToDo}</p>
+                      </div>
+                    )}
+                    {step.howToDoIt && (
+                      <div style={{ background: "#f6fbf9", border: "1px solid #cce8de", borderRadius: 8, padding: 12 }}>
+                        <strong style={{ fontSize: 11.5, color: "#1d6a52", display: "block", marginBottom: 4, textTransform: "uppercase" }}>
+                          How To Do It
+                        </strong>
+                        <p style={{ margin: 0, fontSize: 12.5, color: "#2f5c4e", lineHeight: 1.5 }}>{step.howToDoIt}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {(step.targetResult || step.completionCheck) && (
+                  <div style={{ background: "#fcf8f2", borderLeft: "4px solid #8c6e3b", padding: "10px 14px", borderRadius: "0 6px 6px 0", fontSize: 12.5, color: "#665027", display: "grid", gap: 4 }}>
+                    {step.targetResult && (
+                      <div>
+                        <strong>Target Result:</strong> {step.targetResult}
+                      </div>
+                    )}
+                    {step.completionCheck && (
+                      <div>
+                        <strong>Completion Check:</strong> {step.completionCheck}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </article>
+        )
+      })}
+
+      {outcomes.length > 0 && (
+        <div style={{ background: "#ffffff", border: "1px solid #ebd9be", borderRadius: 10, padding: 18 }}>
+          <strong style={{ fontSize: 13, color: "#8c6e3b", display: "flex", alignItems: "center", gap: 6, marginBottom: 12, textTransform: "uppercase", letterSpacing: 0.5 }}>
+            <TrendingUp size={15} /> Projected Outcomes
+          </strong>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
+            {outcomes.map((outcome, oIdx) => (
+              <div
+                key={oIdx}
+                style={{
+                  background: "#fbfaf8",
+                  border: "1px solid #eee6d8",
+                  borderRadius: 8,
+                  padding: 14,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, marginBottom: 6 }}>
+                  <strong style={{ fontSize: 13.5, color: "#282521" }}>{outcome.title}</strong>
+                  {typeof outcome.probability === "number" && (
+                    <span style={{ fontSize: 11, fontWeight: 700, padding: "2px 7px", borderRadius: 4, background: "#dcfce7", color: "#166534", flexShrink: 0 }}>
+                      {outcome.probability}%
+                    </span>
+                  )}
+                </div>
+                <p style={{ fontSize: 12.5, color: "#544b3f", margin: "0 0 6px", lineHeight: 1.5 }}>
+                  {outcome.description}
+                </p>
+                <span style={{ fontSize: 11, fontWeight: 600, color: "#8c6e3b", textTransform: "uppercase" }}>
+                  Impact: {outcome.impact}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   )
