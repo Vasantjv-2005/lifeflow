@@ -52,8 +52,8 @@ const generatedScenarioSchema = z.object({
     scenarios: z
         .array(
             z.object({
-                name: z.string().trim().min(2).max(150),
-                description: z.string().trim().min(1).max(3000),
+                name: z.string().trim().min(2).max(250),
+                description: z.string().trim().min(1).max(4000),
                 type: z.preprocess(
                     normalizeScenarioType,
                     z.enum([
@@ -74,21 +74,21 @@ const generatedScenarioSchema = z.object({
                     .array(
                         z.object({
                             stepNumber: z.coerce.number().int().min(1),
-                            title: z.string().trim().min(1).max(250),
-                            description: z.string().trim().min(1).max(3000),
-                            timeframe: z.string().trim().max(100).optional(),
-                            whatToDo: z.string().trim().max(2000).optional(),
-                            howToDoIt: z.string().trim().max(2000).optional(),
-                            targetResult: z.string().trim().max(2000).optional(),
-                            completionCheck: z.string().trim().max(2000).optional(),
+                            title: z.string().trim().min(1).max(300),
+                            description: z.string().trim().min(1).max(4000),
+                            timeframe: z.string().trim().max(200).optional(),
+                            whatToDo: z.string().trim().max(3000).optional(),
+                            howToDoIt: z.string().trim().max(3000).optional(),
+                            targetResult: z.string().trim().max(3000).optional(),
+                            completionCheck: z.string().trim().max(3000).optional(),
                         })
                     )
                     .max(20),
                 outcomes: z
                     .array(
                         z.object({
-                            title: z.string().trim().min(1).max(250),
-                            description: z.string().trim().min(1).max(3000),
+                            title: z.string().trim().min(1).max(300),
+                            description: z.string().trim().min(1).max(4000),
                             probability: z.preprocess((v) => {
                                 if (typeof v === "string") {
                                     const n = parseFloat(v.replace("%", "").trim());
@@ -100,8 +100,8 @@ const generatedScenarioSchema = z.object({
                                 normalizeRiskOrImpact,
                                 z.enum(["low", "medium", "high"])
                             ),
-                            userControls: z.string().trim().max(2000).optional(),
-                            dependsOnOthersOrMarket: z.string().trim().max(2000).optional(),
+                            userControls: z.string().trim().max(3000).optional(),
+                            dependsOnOthersOrMarket: z.string().trim().max(3000).optional(),
                         })
                     )
                     .max(10),
@@ -110,6 +110,150 @@ const generatedScenarioSchema = z.object({
         .min(1)
         .max(5),
 });
+
+/**
+ * Safely strips markdown code fences and extracts the outermost JSON object
+ * from a raw LLM response string.
+ */
+export const extractJsonFromLLMResponse = (raw: string): unknown => {
+    let cleaned = raw.trim();
+    // Remove markdown code fences anywhere around the JSON
+    cleaned = cleaned.replace(/```(?:json)?\s*/gi, "").replace(/```/g, "").trim();
+
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+        cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+    }
+
+    return JSON.parse(cleaned);
+};
+
+const toOptionalString = (val: unknown): string | undefined => {
+    if (val === null || val === undefined) return undefined;
+    if (Array.isArray(val)) {
+        const joined = val.map((v) => String(v).trim()).filter(Boolean).join("; ");
+        return joined || undefined;
+    }
+    const str = String(val).trim();
+    return str || undefined;
+};
+
+/**
+ * Normalizes minor structural variations in LLM scenario JSON responses
+ * (e.g. keyed objects instead of arrays, missing stepNumber, null optional fields)
+ * before strict Zod validation.
+ */
+export const normalizeScenarioPayload = (parsed: unknown): unknown => {
+    if (!parsed || typeof parsed !== "object") return parsed;
+    const obj = { ...(parsed as Record<string, unknown>) };
+
+    let rawScenarios: unknown[] = [];
+    if (Array.isArray(obj.scenarios)) {
+        rawScenarios = obj.scenarios;
+    } else if (obj.scenarios && typeof obj.scenarios === "object") {
+        rawScenarios = Object.entries(obj.scenarios as Record<string, unknown>).map(
+            ([key, val]) =>
+                val && typeof val === "object"
+                    ? { type: key, ...(val as Record<string, unknown>) }
+                    : val
+        );
+    } else if (obj.optimistic || obj.realistic || obj.pessimistic || obj.conservative) {
+        rawScenarios = [
+            obj.optimistic ? { type: "optimistic", ...(obj.optimistic as object) } : null,
+            obj.realistic ? { type: "realistic", ...(obj.realistic as object) } : null,
+            obj.pessimistic
+                ? { type: "pessimistic", ...(obj.pessimistic as object) }
+                : obj.conservative
+                ? { type: "pessimistic", ...(obj.conservative as object) }
+                : null,
+        ].filter(Boolean);
+    }
+
+    const defaultTypes = ["optimistic", "realistic", "pessimistic"];
+
+    obj.scenarios = rawScenarios.map((item, idx) => {
+        if (!item || typeof item !== "object") return item;
+        const sc = { ...(item as Record<string, unknown>) };
+
+        const name = toOptionalString(sc.name) || toOptionalString(sc.title) || `Scenario ${idx + 1}`;
+        const description =
+            toOptionalString(sc.description) ||
+            toOptionalString(sc.summary) ||
+            name;
+        const type = sc.type || defaultTypes[idx] || "realistic";
+        const riskLevel = sc.riskLevel || sc.risk || "medium";
+
+        const rawSteps = Array.isArray(sc.steps) ? sc.steps : [];
+        const steps = rawSteps.map((step, sIdx) => {
+            if (typeof step === "string") {
+                return {
+                    stepNumber: sIdx + 1,
+                    title: `Step ${sIdx + 1}`,
+                    description: step,
+                };
+            }
+            if (!step || typeof step !== "object") return step;
+            const st = step as Record<string, unknown>;
+            const title = toOptionalString(st.title) || toOptionalString(st.name) || `Phase ${sIdx + 1}`;
+            const stepDesc = toOptionalString(st.description) || toOptionalString(st.whatToDo) || title;
+            return {
+                stepNumber: Number(st.stepNumber) > 0 ? Number(st.stepNumber) : sIdx + 1,
+                title,
+                description: stepDesc,
+                timeframe: toOptionalString(st.timeframe),
+                whatToDo: toOptionalString(st.whatToDo),
+                howToDoIt: toOptionalString(st.howToDoIt),
+                targetResult: toOptionalString(st.targetResult),
+                completionCheck: toOptionalString(st.completionCheck),
+            };
+        });
+
+        const rawOutcomes = Array.isArray(sc.outcomes) ? sc.outcomes : [];
+        const outcomes = rawOutcomes.map((outcome, oIdx) => {
+            if (typeof outcome === "string") {
+                return {
+                    title: `Outcome ${oIdx + 1}`,
+                    description: outcome,
+                    probability: 70,
+                    impact: "medium",
+                };
+            }
+            if (!outcome || typeof outcome !== "object") return outcome;
+            const oc = outcome as Record<string, unknown>;
+            const title = toOptionalString(oc.title) || toOptionalString(oc.name) || `Outcome ${oIdx + 1}`;
+            const ocDesc = toOptionalString(oc.description) || title;
+            return {
+                title,
+                description: ocDesc,
+                probability: oc.probability ?? 75,
+                impact: oc.impact || "medium",
+                userControls: toOptionalString(oc.userControls),
+                dependsOnOthersOrMarket: toOptionalString(oc.dependsOnOthersOrMarket),
+            };
+        });
+
+        return {
+            name,
+            description,
+            type,
+            riskLevel,
+            ...(sc.learningRoadmap && typeof sc.learningRoadmap === "object"
+                ? { learningRoadmap: sc.learningRoadmap }
+                : {}),
+            ...(sc.interviewPreparation && typeof sc.interviewPreparation === "object"
+                ? { interviewPreparation: sc.interviewPreparation }
+                : {}),
+            ...(sc.opportunitiesAndBackup && typeof sc.opportunitiesAndBackup === "object"
+                ? { opportunitiesAndBackup: sc.opportunitiesAndBackup }
+                : {}),
+            steps,
+            outcomes,
+        };
+    });
+
+    return obj;
+};
 
 /**
  * Public type representing validated AI-generated scenarios.
@@ -1726,80 +1870,120 @@ export const generateScenarios = async (
         "- If 'Other' or a custom decision: Create a customized multi-phase action roadmap that directly resolves the user's specific dilemma! " +
         "Format: Return a valid JSON object with optional 'decisionOverview' ({ yourDecision, whatWeKnow, assumptions }) and 'scenarios' containing an array of 3 distinct scenario objects (optimistic, realistic, pessimistic), each with name, description, type, riskLevel, steps, and outcomes.";
 
-    try {
-        const response = await fetch(apiUrl, {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${apiKey}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                model,
-                temperature: 0.5,
-                response_format: { type: "json_object" },
-                messages: [
-                    {
-                        role: "system",
-                        content: isCareer ? careerSystemPrompt : generalSystemPrompt,
-                    },
-                    {
-                        role: "user",
-                        content: JSON.stringify(decisionContext),
-                    },
-                ],
-            }),
-            signal: AbortSignal.timeout(30_000),
-        });
+    const maxAttempts = requireLlm ? 3 : 1;
+    let lastError: AppError | null = null;
 
-        if (!response.ok) {
-            if (requireLlm) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+            const response = await fetch(apiUrl, {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model,
+                    temperature: 0.4,
+                    max_tokens: 4096,
+                    response_format: { type: "json_object" },
+                    messages: [
+                        {
+                            role: "system",
+                            content: isCareer ? careerSystemPrompt : generalSystemPrompt,
+                        },
+                        {
+                            role: "user",
+                            content: JSON.stringify(decisionContext),
+                        },
+                    ],
+                }),
+                signal: AbortSignal.timeout(30_000),
+            });
+
+            if (!response.ok) {
                 const errBody = await response.text().catch(() => "");
-                throw new AppError(
+                if (!requireLlm) {
+                    console.warn(`AI provider returned HTTP ${response.status}. Using domain fallback.`);
+                    return isCareer ? generateCareerScenarios(input) : generateStructuredScenarioFallback(input);
+                }
+                const err = new AppError(
                     `AI provider returned HTTP ${response.status}${errBody ? `: ${errBody.slice(0, 200)}` : ""}`,
                     502
                 );
+                // Do not retry permanent 4xx auth/config errors (except 429 rate limit)
+                if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+                    throw err;
+                }
+                lastError = err;
+                console.warn(`Attempt ${attempt}/${maxAttempts} failed: ${err.message}`);
+                continue;
             }
-            console.warn(`AI provider returned HTTP ${response.status}. Using domain fallback.`);
-            return isCareer ? generateCareerScenarios(input) : generateStructuredScenarioFallback(input);
-        }
 
-        const completion = (await response.json()) as ChatCompletionResponse;
-        const content = completion.choices?.[0]?.message?.content;
+            const completion = (await response.json()) as ChatCompletionResponse;
+            const rawContent = completion.choices?.[0]?.message?.content;
 
-        if (!content) {
-            if (requireLlm) {
-                throw new AppError("AI provider returned an empty response.", 502);
+            if (!rawContent) {
+                if (!requireLlm) {
+                    return isCareer ? generateCareerScenarios(input) : generateStructuredScenarioFallback(input);
+                }
+                lastError = new AppError("AI provider returned an empty response.", 502);
+                console.warn(`Attempt ${attempt}/${maxAttempts} failed: empty LLM content`);
+                continue;
             }
-            return isCareer ? generateCareerScenarios(input) : generateStructuredScenarioFallback(input);
-        }
 
-        let cleanContent = content.trim();
-        if (cleanContent.startsWith("```")) {
-            cleanContent = cleanContent
-                .replace(/^```(?:json)?\s*/i, "")
-                .replace(/\s*```$/, "")
-                .trim();
-        }
-
-        const parsedContent = JSON.parse(cleanContent);
-        const validation = generatedScenarioSchema.safeParse(parsedContent);
-
-        if (!validation.success) {
-            console.warn("AI output did not match schema:", JSON.stringify(validation.error.issues, null, 2));
-            if (requireLlm) {
-                throw new AppError("AI provider returned an invalid scenario structure. Please try again.", 502);
+            let parsedContent: unknown;
+            try {
+                parsedContent = extractJsonFromLLMResponse(rawContent);
+            } catch (parseErr: unknown) {
+                console.error(
+                    `Attempt ${attempt}/${maxAttempts} JSON.parse failed. Raw AI response:\n`,
+                    rawContent
+                );
+                if (!requireLlm) {
+                    return isCareer ? generateCareerScenarios(input) : generateStructuredScenarioFallback(input);
+                }
+                lastError = new AppError("AI provider returned malformed JSON. Please try again.", 502);
+                continue;
             }
-            return isCareer ? generateCareerScenarios(input) : generateStructuredScenarioFallback(input);
-        }
 
-        return validation.data;
-    } catch (err: unknown) {
-        if (requireLlm) {
-            if (err instanceof AppError) throw err;
+            const normalizedPayload = normalizeScenarioPayload(parsedContent);
+            const validation = generatedScenarioSchema.safeParse(normalizedPayload);
+
+            if (!validation.success) {
+                console.warn(
+                    `Attempt ${attempt}/${maxAttempts} AI output failed schema validation:\nIssues:`,
+                    JSON.stringify(validation.error.issues, null, 2),
+                    "\nRaw AI response:\n",
+                    rawContent
+                );
+                if (!requireLlm) {
+                    return isCareer ? generateCareerScenarios(input) : generateStructuredScenarioFallback(input);
+                }
+                lastError = new AppError(
+                    "AI provider returned an invalid scenario structure. Please try again.",
+                    502
+                );
+                continue;
+            }
+
+            return validation.data;
+        } catch (err: unknown) {
+            if (!requireLlm) {
+                console.warn("AI service call failed or timed out. Falling back to domain generator:", err);
+                return isCareer ? generateCareerScenarios(input) : generateStructuredScenarioFallback(input);
+            }
+            if (err instanceof AppError && err.statusCode >= 400 && err.statusCode < 500) {
+                throw err;
+            }
             const msg = (err as Error)?.message || "AI scenario generation failed";
-            throw new AppError(`AI scenario generation failed: ${msg}`, 502);
+            lastError = err instanceof AppError ? err : new AppError(`AI scenario generation failed: ${msg}`, 502);
+            console.warn(`Attempt ${attempt}/${maxAttempts} threw error:`, msg);
         }
-        console.warn("AI service call failed or timed out. Falling back to domain generator:", err);
-        return isCareer ? generateCareerScenarios(input) : generateStructuredScenarioFallback(input);
+
+        if (attempt < maxAttempts) {
+            await new Promise((resolve) => setTimeout(resolve, 400));
+        }
     }
+
+    throw lastError || new AppError("AI scenario generation failed after retries.", 502);
 };
