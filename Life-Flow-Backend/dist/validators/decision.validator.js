@@ -115,6 +115,13 @@ exports.createDecisionSchema = zod_1.z.object({
     status: zod_1.z
         .enum(["draft", "active", "completed"])
         .optional(),
+    scenarios: zod_1.z
+        .array(zod_1.z.record(zod_1.z.string(), zod_1.z.any()))
+        .optional(),
+    decisionOverview: zod_1.z
+        .record(zod_1.z.string(), zod_1.z.any())
+        .nullable()
+        .optional(),
 });
 /**
  * Validation schema for updating a decision.

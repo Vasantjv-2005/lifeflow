@@ -5,7 +5,22 @@ const zod_1 = require("zod");
 /**
  * Validation schema for incoming AI scenario generation requests.
  */
-exports.generateScenariosRequestSchema = zod_1.z.object({
+exports.generateScenariosRequestSchema = zod_1.z.preprocess((raw) => {
+    if (typeof raw !== "object" || raw === null)
+        return raw;
+    const obj = raw;
+    return {
+        ...obj,
+        decisionTitle: obj.decisionTitle ?? obj.decisionUnderConsideration,
+        goal: obj.goal ?? obj.primaryGoal,
+    };
+}, zod_1.z.object({
+    decisionId: zod_1.z
+        .string()
+        .trim()
+        .min(1)
+        .nullable()
+        .optional(),
     decisionTitle: zod_1.z
         .string()
         .trim()
@@ -54,4 +69,4 @@ exports.generateScenariosRequestSchema = zod_1.z.object({
         .trim()
         .max(2000, "Additional context cannot exceed 2000 characters")
         .optional(),
-});
+}));

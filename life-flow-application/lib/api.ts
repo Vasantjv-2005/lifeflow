@@ -71,6 +71,8 @@ export type Decision = {
   factors?: DecisionFactor[]
   options?: DecisionOption[]
   simulationId?: string
+  scenarios?: Scenario[]
+  decisionOverview?: DecisionOverview | null
   createdAt?: string
   updatedAt?: string
 }
@@ -334,9 +336,12 @@ export const createBatchScenarios = async (simulationId: string, scenarios: Scen
 
 // ==================== AI API ====================
 export const generateScenarios = async (data: {
+  decisionId?: string
   decisionTitle: string
+  decisionUnderConsideration?: string
   category: string
   goal: string
+  primaryGoal?: string
   currentSituation?: string
   timeAvailable?: number
   budget?: number
@@ -344,9 +349,9 @@ export const generateScenarios = async (data: {
   experience?: string
   challenges?: string
   additionalContext?: string
-}): Promise<{ decisionOverview?: DecisionOverview; scenarios: Scenario[] }> => {
+}): Promise<{ decisionId?: string | null; decisionOverview?: DecisionOverview; scenarios: Scenario[] }> => {
   const res = await api.post("/ai/generate-scenarios", data)
-  return res.data.data as { decisionOverview?: DecisionOverview; scenarios: Scenario[] }
+  return res.data.data as { decisionId?: string | null; decisionOverview?: DecisionOverview; scenarios: Scenario[] }
 }
 
 // ==================== FUTURE SELF INTERVIEW API ====================

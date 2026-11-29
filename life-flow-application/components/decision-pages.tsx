@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useState, useMemo } from "react"
+import { useState, useMemo, useRef } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
@@ -37,6 +37,7 @@ import { AIDecisionAdvisorChat } from "@/components/ai-decision-advisor-chat"
 import { CareerScenarioStudioView } from "@/components/career-scenario-views"
 import {
   createDecision,
+  getDecisionById,
   updateDecision,
   createSimulation,
   createBatchScenarios,
@@ -917,11 +918,12 @@ function getDomainResources(title: string, goal: string, category: string): Doma
 
 export function AIStudioPage() {
   const router = useRouter()
-  const [selectedDecisionId, setSelectedDecisionId] = useState<string>("")
+  const [activeDecisionId, setActiveDecisionId] = useState<string | null>(null)
+  const activeDecisionIdRef = useRef<string | null>(null)
   const [decisionTitle, setDecisionTitle] = useState("")
   const [category, setCategory] = useState("Career")
   const [goal, setGoal] = useState("")
-  const [scenarios, setScenarios] = useState<Scenario[]>([])
+  const [scenarios, setScenarios] = useState<Scenario[] | null>(null)
   const [decisionOverview, setDecisionOverview] = useState<DecisionOverview | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -930,12 +932,14 @@ export function AIStudioPage() {
   const [activeStudioTab, setActiveStudioTab] = useState<"scenarios" | "compare" | "advisor">("scenarios")
   const [careerStudioViewMode, setCareerStudioViewMode] = useState<"career" | "classic">("career")
 
+  const scenarioList = scenarios || []
+
   const hasCareerData = useMemo(() => {
     return (
       (category || "").toLowerCase().includes("career") ||
-      scenarios.some((s) => s.learningRoadmap || s.interviewPreparation || s.opportunitiesAndBackup)
+      scenarioList.some((s) => s.learningRoadmap || s.interviewPreparation || s.opportunitiesAndBackup)
     )
-  }, [category, scenarios])
+  }, [category, scenarioList])
 
   const domainRes = useMemo(
     () => getDomainResources(decisionTitle, goal, category),
@@ -950,23 +954,46 @@ export function AIStudioPage() {
   const query = useQuery({ queryKey: ["decisions"], queryFn: getDecisions })
   const decisions: Decision[] = Array.isArray(query.data) ? query.data : []
 
-  const handleSelectExistingDecision = (d: Decision) => {
-    setSelectedDecisionId(d.id)
+  const handleSelectExistingDecision = async (d: Decision) => {
+    // Strictly clear currently displayed scenarios before hydrating the selected decision
+    setScenarios(null)
+    setDecisionOverview(null)
+    setActiveDecisionId(d.id)
+    activeDecisionIdRef.current = d.id
     setDecisionTitle(d.title)
     setCategory(d.category || "Career")
     setGoal(d.goal || "")
     setContext(d.currentSituation || "")
-    setDecisionOverview(null)
-    toast.success(`Loaded "${d.title}" from MongoDB`)
+
+    if (Array.isArray(d.scenarios) && d.scenarios.length > 0) {
+      setScenarios(d.scenarios)
+      setDecisionOverview(d.decisionOverview || null)
+    }
+
+    try {
+      const fresh = await getDecisionById(d.id)
+      if (activeDecisionIdRef.current !== d.id) return
+      if (Array.isArray(fresh.scenarios) && fresh.scenarios.length > 0) {
+        setScenarios(fresh.scenarios)
+        setDecisionOverview(fresh.decisionOverview || null)
+      } else {
+        setScenarios(null)
+        setDecisionOverview(null)
+      }
+      toast.success(`Loaded "${fresh.title}" from MongoDB`)
+    } catch {
+      toast.success(`Loaded "${d.title}" from MongoDB`)
+    }
   }
 
   const handleResetToNewDecision = () => {
-    setSelectedDecisionId("")
+    setActiveDecisionId(null)
+    activeDecisionIdRef.current = null
     setDecisionTitle("")
     setCategory("Career")
     setGoal("")
     setContext("")
-    setScenarios([])
+    setScenarios(null)
     setDecisionOverview(null)
     toast.info("Cleared form. Ready to define a new decision.")
   }
@@ -978,12 +1005,13 @@ export function AIStudioPage() {
     }
     setSavingDecision(true)
     try {
-      if (selectedDecisionId && !asNew) {
-        await updateDecision(selectedDecisionId, {
+      if (activeDecisionId && !asNew) {
+        await updateDecision(activeDecisionId, {
           title: decisionTitle.trim(),
           category,
           goal: goal.trim(),
           currentSituation: context.trim(),
+          ...(scenarios ? { scenarios, decisionOverview } : {}),
         })
         toast.success(`Updated "${decisionTitle.trim()}" directly in MongoDB!`)
       } else {
@@ -993,9 +1021,11 @@ export function AIStudioPage() {
           goal: goal.trim(),
           currentSituation: context.trim(),
           status: "active",
+          ...(scenarios ? { scenarios, decisionOverview } : {}),
         })
         if (created?.id) {
-          setSelectedDecisionId(created.id)
+          setActiveDecisionId(created.id)
+          activeDecisionIdRef.current = created.id
         }
         toast.success(`Saved "${decisionTitle.trim()}" directly to MongoDB!`)
       }
@@ -1014,11 +1044,15 @@ export function AIStudioPage() {
       return
     }
     setLoading(true)
+    setScenarios(null)
+    setDecisionOverview(null)
     try {
-      // Auto-save or sync the decision directly to MongoDB so it's always persisted
+      let targetDecisionId = activeDecisionId
+
+      // Auto-save or sync the active decision directly to MongoDB so scenarios persist to this exact decision
       try {
-        if (selectedDecisionId) {
-          await updateDecision(selectedDecisionId, {
+        if (targetDecisionId) {
+          await updateDecision(targetDecisionId, {
             title: decisionTitle.trim(),
             category,
             goal: goal.trim(),
@@ -1033,23 +1067,31 @@ export function AIStudioPage() {
             status: "active",
           })
           if (created?.id) {
-            setSelectedDecisionId(created.id)
+            targetDecisionId = created.id
+            setActiveDecisionId(created.id)
+            activeDecisionIdRef.current = created.id
           }
         }
-        queryClient.invalidateQueries({ queryKey: ["decisions"] })
       } catch (saveErr) {
         console.warn("Could not auto-sync decision to MongoDB:", saveErr)
       }
 
       const data = await generateScenarios({
+        decisionId: targetDecisionId || undefined,
         decisionTitle: decisionTitle.trim(),
+        decisionUnderConsideration: decisionTitle.trim(),
         category,
         goal: goal.trim(),
+        primaryGoal: goal.trim(),
         additionalContext: context.trim() || undefined,
       })
-      setScenarios(data.scenarios || [])
+
+      const freshScenarios = data.scenarios || []
+      setScenarios(freshScenarios)
       setDecisionOverview(data.decisionOverview || null)
-      toast.success("Decision saved to MongoDB & scenarios generated!")
+
+      queryClient.invalidateQueries({ queryKey: ["decisions"] })
+      toast.success("Decision saved to MongoDB & unique scenarios generated!")
     } catch (error: unknown) {
       const status = (error as { response?: { status?: number } }).response?.status
       const msg = (error as { response?: { data?: { message?: string } } }).response?.data?.message
@@ -1060,11 +1102,11 @@ export function AIStudioPage() {
   }
 
   const saveScenarios = async () => {
-    if (!scenarios.length) return
+    if (!scenarioList.length) return
     setSaving(true)
     try {
       // Pick steps from optimistic or realistic scenario
-      const baseSteps = (scenarios[0]?.steps?.length ? scenarios[0].steps : scenarios[1]?.steps) || []
+      const baseSteps = (scenarioList[0]?.steps?.length ? scenarioList[0].steps : scenarioList[1]?.steps) || []
 
       const startNode = {
         nodeId: "start-node",
@@ -1090,7 +1132,7 @@ export function AIStudioPage() {
         position: actionPositions[idx] || { x: 420 + idx * 350, y: 120 },
       }))
 
-      const outcomeNodes = scenarios.map((sc, sIdx) => ({
+      const outcomeNodes = scenarioList.map((sc, sIdx) => ({
         nodeId: `out-${sc.type || sIdx}`,
         type: "outcome" as const,
         title: `${sc.type.charAt(0).toUpperCase() + sc.type.slice(1)}: ${sc.name}`,
@@ -1187,7 +1229,7 @@ export function AIStudioPage() {
       })
 
       if (createdSim?.id) {
-        await createBatchScenarios(createdSim.id, scenarios)
+        await createBatchScenarios(createdSim.id, scenarioList)
         queryClient.invalidateQueries({ queryKey: ["simulations"] })
         queryClient.invalidateQueries({ queryKey: ["scenarios"] })
         toast.success("Structured 9-node roadmap saved in MongoDB! Opening canvas...")
@@ -1243,16 +1285,16 @@ export function AIStudioPage() {
               <div className="picker-select-wrap">
                 <select
                   className="decision-saved-dropdown"
-                  value={selectedDecisionId}
+                  value={activeDecisionId || ""}
                   onChange={(e) => {
                     const val = e.target.value
-                    if (val === "__new__") {
+                    setScenarios(null)
+                    setDecisionOverview(null)
+                    if (val === "__new__" || !val) {
                       handleResetToNewDecision()
-                    } else if (val) {
-                      const found = decisions.find((d) => d.id === val)
-                      if (found) handleSelectExistingDecision(found)
                     } else {
-                      setSelectedDecisionId("")
+                      const found = decisions.find((d) => d.id === val)
+                      if (found) void handleSelectExistingDecision(found)
                     }
                   }}
                 >
@@ -1271,7 +1313,7 @@ export function AIStudioPage() {
                 <ChevronDown size={15} className="picker-chevron" />
               </div>
 
-              {selectedDecisionId && (
+              {activeDecisionId && (
                 <div className="picker-loaded-bar">
                   <span>
                     Active Decision: <strong>{decisionTitle || "Loaded Decision"}</strong>
@@ -1346,7 +1388,7 @@ export function AIStudioPage() {
           </article>
 
           <div className="scenario-column">
-            {scenarios.length ? (
+            {scenarioList.length ? (
               <>
                 <div className="scenario-heading" style={{ marginBottom: 12 }}>
                   <div>
@@ -1438,7 +1480,7 @@ export function AIStudioPage() {
                       decisionTitle={decisionTitle}
                       category={category}
                       goal={goal}
-                      scenarios={scenarios}
+                      scenarios={scenarioList}
                       onViewFullScenario={() => setActiveStudioTab("scenarios")}
                     />
                   </div>
@@ -1448,11 +1490,11 @@ export function AIStudioPage() {
                 {activeStudioTab === "advisor" && (
                   <div style={{ marginBottom: 24 }}>
                     <AIDecisionAdvisorChat
-                      decisionId={selectedDecisionId}
+                      decisionId={activeDecisionId || ""}
                       decisionTitle={decisionTitle}
                       category={category}
                       goal={goal}
-                      scenarios={scenarios}
+                      scenarios={scenarioList}
                     />
                   </div>
                 )}
@@ -1490,7 +1532,7 @@ export function AIStudioPage() {
                         decisionTitle={decisionTitle}
                         category={category}
                         goal={goal}
-                        scenarios={scenarios}
+                        scenarios={scenarioList}
                       />
                     ) : (
                       <div className="scenario-results">
@@ -1535,7 +1577,7 @@ export function AIStudioPage() {
                   </div>
 
                   {/* 3, 4, 5. THREE SCENARIOS (OPTIMISTIC, REALISTIC, PESSIMISTIC) */}
-                  {scenarios.map((scenario, index) => (
+                  {scenarioList.map((scenario, index) => (
                     <article className={`scenario-box scenario-box-${scenario.type}`} key={`${scenario.type}-${index}`}>
                       <div className="scenario-box-header">
                         <div className="scenario-box-title-group">

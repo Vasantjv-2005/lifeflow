@@ -130,6 +130,15 @@ export const createDecisionSchema = z.object({
     status: z
         .enum(["draft", "active", "completed"])
         .optional(),
+
+    scenarios: z
+        .array(z.record(z.string(), z.any()))
+        .optional(),
+
+    decisionOverview: z
+        .record(z.string(), z.any())
+        .nullable()
+        .optional(),
 });
 
 /**

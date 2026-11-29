@@ -50,6 +50,8 @@ export interface IDecision extends Document {
     generationStatus?: "pending" | "processing" | "completed" | "failed";
     generationError?: string;
     aiAnalysis?: IDecisionAIAnalysis;
+    scenarios?: Record<string, unknown>[];
+    decisionOverview?: Record<string, unknown> | null;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -225,6 +227,16 @@ const decisionSchema = new Schema<IDecision>(
             relevantProjects: { type: [String], default: [] },
             learningResources: { type: [String], default: [] },
             recommendedNextActions: { type: [String], default: [] },
+        },
+
+        scenarios: {
+            type: [Schema.Types.Mixed],
+            default: [],
+        },
+
+        decisionOverview: {
+            type: Schema.Types.Mixed,
+            default: null,
         },
     },
     {

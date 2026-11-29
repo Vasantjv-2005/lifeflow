@@ -32,8 +32,13 @@ var __importStar = (this && this.__importStar) || (function () {
         return result;
     };
 })();
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getCareerJobsController = exports.generateScenariosController = void 0;
+const mongoose_1 = __importDefault(require("mongoose"));
+const Decision_1 = __importDefault(require("../models/Decision"));
 const ai_service_1 = require("../services/ai/ai.service");
 const ai_validator_1 = require("../validators/ai.validator");
 // POST /api/ai/generate-scenarios
@@ -59,11 +64,36 @@ const generateScenariosController = async (req, res, next) => {
             });
             return;
         }
-        const result = await (0, ai_service_1.generateScenarios)(validation.data);
+        const { decisionId, ...aiInput } = validation.data;
+        if (decisionId && !mongoose_1.default.isValidObjectId(decisionId)) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid decisionId.",
+            });
+            return;
+        }
+        const result = await (0, ai_service_1.generateScenarios)(aiInput, { requireLlm: true });
+        if (decisionId) {
+            const updatedDecision = await Decision_1.default.findOneAndUpdate({ _id: decisionId, userId }, {
+                $set: {
+                    scenarios: result.scenarios,
+                    decisionOverview: result.decisionOverview ?? null,
+                    generationStatus: "completed",
+                },
+            }, { new: true });
+            if (!updatedDecision) {
+                res.status(404).json({
+                    success: false,
+                    message: "Decision not found for scenario persistence.",
+                });
+                return;
+            }
+        }
         res.status(200).json({
             success: true,
             message: "Scenarios generated successfully.",
             data: {
+                decisionId: decisionId || null,
                 decisionOverview: result.decisionOverview,
                 scenarios: result.scenarios,
             },

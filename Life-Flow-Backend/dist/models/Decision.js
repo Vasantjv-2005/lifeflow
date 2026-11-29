@@ -178,6 +178,14 @@ const decisionSchema = new mongoose_1.Schema({
         learningResources: { type: [String], default: [] },
         recommendedNextActions: { type: [String], default: [] },
     },
+    scenarios: {
+        type: [mongoose_1.Schema.Types.Mixed],
+        default: [],
+    },
+    decisionOverview: {
+        type: mongoose_1.Schema.Types.Mixed,
+        default: null,
+    },
 }, {
     timestamps: true,
     versionKey: false,

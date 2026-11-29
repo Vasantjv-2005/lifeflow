@@ -1,5 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
+import mongoose from "mongoose";
 
+import Decision from "../models/Decision";
 import { generateScenarios } from "../services/ai/ai.service";
 import { generateScenariosRequestSchema } from "../validators/ai.validator";
 
@@ -42,12 +44,45 @@ export const generateScenariosController = async (
             return;
         }
 
-        const result = await generateScenarios(validation.data);
+        const { decisionId, ...aiInput } = validation.data;
+
+        if (decisionId && !mongoose.isValidObjectId(decisionId)) {
+            res.status(400).json({
+                success: false,
+                message: "Invalid decisionId.",
+            });
+            return;
+        }
+
+        const result = await generateScenarios(aiInput, { requireLlm: true });
+
+        if (decisionId) {
+            const updatedDecision = await Decision.findOneAndUpdate(
+                { _id: decisionId, userId },
+                {
+                    $set: {
+                        scenarios: result.scenarios,
+                        decisionOverview: result.decisionOverview ?? null,
+                        generationStatus: "completed",
+                    },
+                },
+                { new: true }
+            );
+
+            if (!updatedDecision) {
+                res.status(404).json({
+                    success: false,
+                    message: "Decision not found for scenario persistence.",
+                });
+                return;
+            }
+        }
 
         res.status(200).json({
             success: true,
             message: "Scenarios generated successfully.",
             data: {
+                decisionId: decisionId || null,
                 decisionOverview: result.decisionOverview,
                 scenarios: result.scenarios,
             },
