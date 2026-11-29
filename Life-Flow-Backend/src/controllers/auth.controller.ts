@@ -1,6 +1,11 @@
 import type { Request, Response, NextFunction } from "express";
 
-import { env, getAllowedClientOrigins, getPrimaryClientUrl } from "../config/env";
+import {
+    env,
+    getAllowedClientOrigins,
+    getPrimaryClientUrl,
+    resolveOAuthCallbackUrl,
+} from "../config/env";
 import {
     registerUser,
     loginUser,
@@ -74,6 +79,13 @@ const consumeOAuthClientOrigin = (req: Request, res: Response): string => {
     const cookieOrigin = validateAllowedOrigin(req.cookies?.[OAUTH_ORIGIN_COOKIE]);
     res.clearCookie(OAUTH_ORIGIN_COOKIE, clearCookieOptions);
     return cookieOrigin || getPrimaryClientUrl();
+};
+
+const getRequestOrigin = (req: Request): string | undefined => {
+    const host = req.get("host");
+    if (!host) return undefined;
+    const protocol = req.protocol || "https";
+    return `${protocol}://${host}`;
 };
 
 interface AuthenticatedRequest extends Request {
@@ -191,7 +203,8 @@ export const googleAuth = (
             res.clearCookie(COOKIE_NAME, clearCookieOptions);
         }
 
-        const { url, state } = generateGoogleAuthUrl(true);
+        const callbackUrl = resolveOAuthCallbackUrl("google", getRequestOrigin(req));
+        const { url, state } = generateGoogleAuthUrl(true, callbackUrl);
 
         // Store CSRF state & validated client origin in secure httpOnly cookies (valid for 10 minutes)
         res.cookie("oauth_state", state, oauthCookieOptions);
@@ -234,7 +247,8 @@ export const googleCallback = async (
             return;
         }
 
-        const result = await handleGoogleCallbackService(code);
+        const callbackUrl = resolveOAuthCallbackUrl("google", getRequestOrigin(req));
+        const result = await handleGoogleCallbackService(code, callbackUrl);
 
         // Set the LifeFlow JWT in the secure HTTP-only cookie
         res.cookie(COOKIE_NAME, result.token, cookieOptions);
@@ -262,7 +276,8 @@ export const githubAuth = (
             res.clearCookie(COOKIE_NAME, clearCookieOptions);
         }
 
-        const { url, state } = generateGithubAuthUrl(true);
+        const callbackUrl = resolveOAuthCallbackUrl("github", getRequestOrigin(req));
+        const { url, state } = generateGithubAuthUrl(true, callbackUrl);
 
         // Store CSRF state & validated client origin in secure httpOnly cookies (valid for 10 minutes)
         res.cookie("oauth_state", state, oauthCookieOptions);
@@ -310,7 +325,8 @@ export const githubCallback = async (
             return;
         }
 
-        const result = await handleGithubCallbackService(code);
+        const callbackUrl = resolveOAuthCallbackUrl("github", getRequestOrigin(req));
+        const result = await handleGithubCallbackService(code, callbackUrl);
 
         // Set the LifeFlow JWT in the secure HTTP-only cookie
         res.cookie(COOKIE_NAME, result.token, cookieOptions);

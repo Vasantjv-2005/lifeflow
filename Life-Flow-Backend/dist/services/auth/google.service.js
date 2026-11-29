@@ -13,19 +13,19 @@ const error_middleware_1 = require("../../middleware/error.middleware");
 /**
  * Returns a configured Google OAuth2Client.
  */
-const getGoogleOAuthClient = () => {
+const getGoogleOAuthClient = (callbackUrl) => {
     if (!env_1.env.GOOGLE_CLIENT_ID || !env_1.env.GOOGLE_CLIENT_SECRET) {
         throw new error_middleware_1.AppError("Google OAuth is not configured on this server. Check GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.", 500);
     }
-    return new google_auth_library_1.OAuth2Client(env_1.env.GOOGLE_CLIENT_ID, env_1.env.GOOGLE_CLIENT_SECRET, env_1.env.GOOGLE_CALLBACK_URL);
+    return new google_auth_library_1.OAuth2Client(env_1.env.GOOGLE_CLIENT_ID, env_1.env.GOOGLE_CLIENT_SECRET, callbackUrl || (0, env_1.resolveOAuthCallbackUrl)("google"));
 };
 exports.getGoogleOAuthClient = getGoogleOAuthClient;
 /**
  * Generates Google's authorization URL with minimum required scopes
  * and a cryptographically secure random state parameter for CSRF prevention.
  */
-const generateGoogleAuthUrl = (promptSelect = true) => {
-    const client = (0, exports.getGoogleOAuthClient)();
+const generateGoogleAuthUrl = (promptSelect = true, callbackUrl) => {
+    const client = (0, exports.getGoogleOAuthClient)(callbackUrl);
     const state = crypto_1.default.randomBytes(32).toString("hex");
     const url = client.generateAuthUrl({
         access_type: "offline",
@@ -40,8 +40,8 @@ exports.generateGoogleAuthUrl = generateGoogleAuthUrl;
  * Exchanges Google authorization code, verifies the ID token with Google's official library,
  * checks token claims (audience, issuer, verified email), and finds or creates the user in MongoDB.
  */
-const handleGoogleCallbackService = async (code) => {
-    const client = (0, exports.getGoogleOAuthClient)();
+const handleGoogleCallbackService = async (code, callbackUrl) => {
+    const client = (0, exports.getGoogleOAuthClient)(callbackUrl);
     let tokens;
     try {
         const tokenRes = await client.getToken(code);

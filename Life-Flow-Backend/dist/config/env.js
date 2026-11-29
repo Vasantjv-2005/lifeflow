@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.getPrimaryClientUrl = exports.getAllowedClientOrigins = exports.env = void 0;
+exports.resolveOAuthCallbackUrl = exports.getPrimaryClientUrl = exports.getAllowedClientOrigins = exports.env = void 0;
 const dotenv_1 = __importDefault(require("dotenv"));
 const zod_1 = require("zod");
 // Load environment variables before validation
@@ -96,3 +96,29 @@ const getPrimaryClientUrl = () => {
     return (0, exports.getAllowedClientOrigins)()[0] || "http://localhost:3000";
 };
 exports.getPrimaryClientUrl = getPrimaryClientUrl;
+const isLocalhostUrl = (url) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url.trim());
+/**
+ * Resolves the OAuth callback URL for Google or GitHub.
+ * Uses explicit non-localhost env configuration when present, otherwise derives
+ * the deployed Render URL in production while preserving localhost for local dev.
+ */
+const resolveOAuthCallbackUrl = (provider, requestOrigin) => {
+    const configured = provider === "google" ? exports.env.GOOGLE_CALLBACK_URL : exports.env.GITHUB_CALLBACK_URL;
+    const callbackPath = `/api/auth/${provider}/callback`;
+    if (configured && !isLocalhostUrl(configured)) {
+        return configured.trim();
+    }
+    const renderExternalUrl = process.env.RENDER_EXTERNAL_URL?.trim().replace(/\/+$/, "");
+    const runningOnProduction = exports.env.NODE_ENV === "production" ||
+        process.env.RENDER === "true" ||
+        Boolean(renderExternalUrl);
+    if (requestOrigin && !isLocalhostUrl(requestOrigin)) {
+        return `${requestOrigin.replace(/\/+$/, "")}${callbackPath}`;
+    }
+    if (runningOnProduction) {
+        const prodBase = renderExternalUrl || "https://lifeflow-1-qzfb.onrender.com";
+        return `${prodBase}${callbackPath}`;
+    }
+    return configured || `http://localhost:${exports.env.PORT}${callbackPath}`;
+};
+exports.resolveOAuthCallbackUrl = resolveOAuthCallbackUrl;

@@ -21,12 +21,13 @@ const assertGithubConfigured = () => {
  * Generates GitHub's authorization URL with scopes `read:user user:email`
  * and a cryptographically secure random state parameter for CSRF prevention.
  */
-const generateGithubAuthUrl = (_promptSelect = true) => {
+const generateGithubAuthUrl = (_promptSelect = true, callbackUrl) => {
     assertGithubConfigured();
     const state = crypto_1.default.randomBytes(32).toString("hex");
+    const redirectUri = callbackUrl || (0, env_1.resolveOAuthCallbackUrl)("github");
     const params = new URLSearchParams({
         client_id: env_1.env.GITHUB_CLIENT_ID,
-        redirect_uri: env_1.env.GITHUB_CALLBACK_URL,
+        redirect_uri: redirectUri,
         scope: "read:user user:email",
         state,
         allow_signup: "true",
@@ -39,8 +40,9 @@ exports.generateGithubAuthUrl = generateGithubAuthUrl;
  * Handles the GitHub OAuth 2.0 authorization code exchange, profile & verified email retrieval,
  * and finds or creates the corresponding user in MongoDB.
  */
-const handleGithubCallbackService = async (code) => {
+const handleGithubCallbackService = async (code, callbackUrl) => {
     assertGithubConfigured();
+    const redirectUri = callbackUrl || (0, env_1.resolveOAuthCallbackUrl)("github");
     // 1. Exchange authorization code for GitHub access token
     let tokenData;
     try {
@@ -55,7 +57,7 @@ const handleGithubCallbackService = async (code) => {
                 client_id: env_1.env.GITHUB_CLIENT_ID,
                 client_secret: env_1.env.GITHUB_CLIENT_SECRET,
                 code,
-                redirect_uri: env_1.env.GITHUB_CALLBACK_URL,
+                redirect_uri: redirectUri,
             }),
         });
         if (!tokenRes.ok) {

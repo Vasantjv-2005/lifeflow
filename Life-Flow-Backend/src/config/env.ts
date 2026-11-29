@@ -97,3 +97,41 @@ export const getAllowedClientOrigins = (): string[] => {
 export const getPrimaryClientUrl = (): string => {
     return getAllowedClientOrigins()[0] || "http://localhost:3000";
 };
+
+const isLocalhostUrl = (url: string): boolean =>
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url.trim());
+
+/**
+ * Resolves the OAuth callback URL for Google or GitHub.
+ * Uses explicit non-localhost env configuration when present, otherwise derives
+ * the deployed Render URL in production while preserving localhost for local dev.
+ */
+export const resolveOAuthCallbackUrl = (
+    provider: "google" | "github",
+    requestOrigin?: string
+): string => {
+    const configured =
+        provider === "google" ? env.GOOGLE_CALLBACK_URL : env.GITHUB_CALLBACK_URL;
+    const callbackPath = `/api/auth/${provider}/callback`;
+
+    if (configured && !isLocalhostUrl(configured)) {
+        return configured.trim();
+    }
+
+    const renderExternalUrl = process.env.RENDER_EXTERNAL_URL?.trim().replace(/\/+$/, "");
+    const runningOnProduction =
+        env.NODE_ENV === "production" ||
+        process.env.RENDER === "true" ||
+        Boolean(renderExternalUrl);
+
+    if (requestOrigin && !isLocalhostUrl(requestOrigin)) {
+        return `${requestOrigin.replace(/\/+$/, "")}${callbackPath}`;
+    }
+
+    if (runningOnProduction) {
+        const prodBase = renderExternalUrl || "https://lifeflow-1-qzfb.onrender.com";
+        return `${prodBase}${callbackPath}`;
+    }
+
+    return configured || `http://localhost:${env.PORT}${callbackPath}`;
+};

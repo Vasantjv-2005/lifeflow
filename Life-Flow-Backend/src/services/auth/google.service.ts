@@ -1,6 +1,6 @@
 import { OAuth2Client } from "google-auth-library";
 import crypto from "crypto";
-import { env } from "../../config/env";
+import { env, resolveOAuthCallbackUrl } from "../../config/env";
 import User, { type IUser } from "../../models/User";
 import { generateToken } from "../../utils/jwt";
 import { AppError } from "../../middleware/error.middleware";
@@ -9,7 +9,7 @@ import type { AuthServiceResult } from "./auth.service";
 /**
  * Returns a configured Google OAuth2Client.
  */
-export const getGoogleOAuthClient = (): OAuth2Client => {
+export const getGoogleOAuthClient = (callbackUrl?: string): OAuth2Client => {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
         throw new AppError(
             "Google OAuth is not configured on this server. Check GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.",
@@ -20,7 +20,7 @@ export const getGoogleOAuthClient = (): OAuth2Client => {
     return new OAuth2Client(
         env.GOOGLE_CLIENT_ID,
         env.GOOGLE_CLIENT_SECRET,
-        env.GOOGLE_CALLBACK_URL
+        callbackUrl || resolveOAuthCallbackUrl("google")
     );
 };
 
@@ -29,9 +29,10 @@ export const getGoogleOAuthClient = (): OAuth2Client => {
  * and a cryptographically secure random state parameter for CSRF prevention.
  */
 export const generateGoogleAuthUrl = (
-    promptSelect: boolean = true
+    promptSelect: boolean = true,
+    callbackUrl?: string
 ): { url: string; state: string } => {
-    const client = getGoogleOAuthClient();
+    const client = getGoogleOAuthClient(callbackUrl);
     const state = crypto.randomBytes(32).toString("hex");
 
     const url = client.generateAuthUrl({
@@ -49,9 +50,10 @@ export const generateGoogleAuthUrl = (
  * checks token claims (audience, issuer, verified email), and finds or creates the user in MongoDB.
  */
 export const handleGoogleCallbackService = async (
-    code: string
+    code: string,
+    callbackUrl?: string
 ): Promise<AuthServiceResult> => {
-    const client = getGoogleOAuthClient();
+    const client = getGoogleOAuthClient(callbackUrl);
 
     let tokens;
     try {

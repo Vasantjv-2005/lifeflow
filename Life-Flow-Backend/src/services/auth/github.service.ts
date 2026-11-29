@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { env } from "../../config/env";
+import { env, resolveOAuthCallbackUrl } from "../../config/env";
 import User, { type IUser } from "../../models/User";
 import { generateToken } from "../../utils/jwt";
 import { AppError } from "../../middleware/error.middleware";
@@ -45,15 +45,17 @@ const assertGithubConfigured = (): void => {
  * and a cryptographically secure random state parameter for CSRF prevention.
  */
 export const generateGithubAuthUrl = (
-    _promptSelect: boolean = true
+    _promptSelect: boolean = true,
+    callbackUrl?: string
 ): { url: string; state: string } => {
     assertGithubConfigured();
 
     const state = crypto.randomBytes(32).toString("hex");
+    const redirectUri = callbackUrl || resolveOAuthCallbackUrl("github");
 
     const params = new URLSearchParams({
         client_id: env.GITHUB_CLIENT_ID,
-        redirect_uri: env.GITHUB_CALLBACK_URL,
+        redirect_uri: redirectUri,
         scope: "read:user user:email",
         state,
         allow_signup: "true",
@@ -69,9 +71,11 @@ export const generateGithubAuthUrl = (
  * and finds or creates the corresponding user in MongoDB.
  */
 export const handleGithubCallbackService = async (
-    code: string
+    code: string,
+    callbackUrl?: string
 ): Promise<AuthServiceResult> => {
     assertGithubConfigured();
+    const redirectUri = callbackUrl || resolveOAuthCallbackUrl("github");
 
     // 1. Exchange authorization code for GitHub access token
     let tokenData: GithubTokenResponse;
@@ -87,7 +91,7 @@ export const handleGithubCallbackService = async (
                 client_id: env.GITHUB_CLIENT_ID,
                 client_secret: env.GITHUB_CLIENT_SECRET,
                 code,
-                redirect_uri: env.GITHUB_CALLBACK_URL,
+                redirect_uri: redirectUri,
             }),
         });
 

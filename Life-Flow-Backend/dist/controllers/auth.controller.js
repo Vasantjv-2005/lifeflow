@@ -57,6 +57,13 @@ const consumeOAuthClientOrigin = (req, res) => {
     res.clearCookie(OAUTH_ORIGIN_COOKIE, clearCookieOptions);
     return cookieOrigin || (0, env_1.getPrimaryClientUrl)();
 };
+const getRequestOrigin = (req) => {
+    const host = req.get("host");
+    if (!host)
+        return undefined;
+    const protocol = req.protocol || "https";
+    return `${protocol}://${host}`;
+};
 // POST /api/auth/register
 const register = async (req, res, next) => {
     try {
@@ -141,7 +148,8 @@ const googleAuth = (req, res) => {
         if (isSwitch) {
             res.clearCookie(COOKIE_NAME, clearCookieOptions);
         }
-        const { url, state } = (0, google_service_1.generateGoogleAuthUrl)(true);
+        const callbackUrl = (0, env_1.resolveOAuthCallbackUrl)("google", getRequestOrigin(req));
+        const { url, state } = (0, google_service_1.generateGoogleAuthUrl)(true, callbackUrl);
         // Store CSRF state & validated client origin in secure httpOnly cookies (valid for 10 minutes)
         res.cookie("oauth_state", state, oauthCookieOptions);
         res.cookie(OAUTH_ORIGIN_COOKIE, clientUrl, oauthCookieOptions);
@@ -175,7 +183,8 @@ const googleCallback = async (req, res) => {
             res.redirect(`${clientUrl}/login?error=missing_code`);
             return;
         }
-        const result = await (0, google_service_1.handleGoogleCallbackService)(code);
+        const callbackUrl = (0, env_1.resolveOAuthCallbackUrl)("google", getRequestOrigin(req));
+        const result = await (0, google_service_1.handleGoogleCallbackService)(code, callbackUrl);
         // Set the LifeFlow JWT in the secure HTTP-only cookie
         res.cookie(COOKIE_NAME, result.token, cookieOptions);
         // Redirect directly to the dashboard
@@ -197,7 +206,8 @@ const githubAuth = (req, res) => {
         if (isSwitch) {
             res.clearCookie(COOKIE_NAME, clearCookieOptions);
         }
-        const { url, state } = (0, github_service_1.generateGithubAuthUrl)(true);
+        const callbackUrl = (0, env_1.resolveOAuthCallbackUrl)("github", getRequestOrigin(req));
+        const { url, state } = (0, github_service_1.generateGithubAuthUrl)(true, callbackUrl);
         // Store CSRF state & validated client origin in secure httpOnly cookies (valid for 10 minutes)
         res.cookie("oauth_state", state, oauthCookieOptions);
         res.cookie(OAUTH_ORIGIN_COOKIE, clientUrl, oauthCookieOptions);
@@ -235,7 +245,8 @@ const githubCallback = async (req, res) => {
             res.redirect(`${clientUrl}/login?error=missing_code`);
             return;
         }
-        const result = await (0, github_service_1.handleGithubCallbackService)(code);
+        const callbackUrl = (0, env_1.resolveOAuthCallbackUrl)("github", getRequestOrigin(req));
+        const result = await (0, github_service_1.handleGithubCallbackService)(code, callbackUrl);
         // Set the LifeFlow JWT in the secure HTTP-only cookie
         res.cookie(COOKIE_NAME, result.token, cookieOptions);
         // Redirect directly to the dashboard
