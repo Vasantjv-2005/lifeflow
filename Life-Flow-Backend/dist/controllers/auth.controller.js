@@ -19,7 +19,7 @@ const cookieOptions = {
 const oauthCookieOptions = {
     httpOnly: true,
     secure: isProduction,
-    sameSite: isProduction ? "none" : "lax",
+    sameSite: "lax",
     path: "/",
     maxAge: 10 * 60 * 1000,
 };
@@ -27,6 +27,12 @@ const clearCookieOptions = {
     httpOnly: true,
     secure: isProduction,
     sameSite: isProduction ? "none" : "lax",
+    path: "/",
+};
+const clearOAuthCookieOptions = {
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: "lax",
     path: "/",
 };
 const validateAllowedOrigin = (candidate) => {
@@ -54,7 +60,7 @@ const resolveOAuthClientOrigin = (req) => {
 };
 const consumeOAuthClientOrigin = (req, res) => {
     const cookieOrigin = validateAllowedOrigin(req.cookies?.[OAUTH_ORIGIN_COOKIE]);
-    res.clearCookie(OAUTH_ORIGIN_COOKIE, clearCookieOptions);
+    res.clearCookie(OAUTH_ORIGIN_COOKIE, clearOAuthCookieOptions);
     return cookieOrigin || (0, env_1.getPrimaryClientUrl)();
 };
 const getRequestOrigin = (req) => {
@@ -174,7 +180,7 @@ const googleCallback = async (req, res) => {
         }
         // Validate state for CSRF protection
         const cookieState = req.cookies?.oauth_state;
-        res.clearCookie("oauth_state", clearCookieOptions);
+        res.clearCookie("oauth_state", clearOAuthCookieOptions);
         if (!state || !cookieState || state !== cookieState) {
             res.redirect(`${clientUrl}/login?error=state_mismatch`);
             return;
@@ -236,7 +242,7 @@ const githubCallback = async (req, res) => {
         }
         // Validate state for CSRF protection
         const cookieState = req.cookies?.oauth_state;
-        res.clearCookie("oauth_state", clearCookieOptions);
+        res.clearCookie("oauth_state", clearOAuthCookieOptions);
         if (!state || !cookieState || state !== cookieState) {
             res.redirect(`${clientUrl}/login?error=state_mismatch`);
             return;
