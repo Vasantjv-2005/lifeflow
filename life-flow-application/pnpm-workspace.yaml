@@ -1,5 +1,8 @@
 pmOnFail: ignore
 
+allowBuilds:
+  core-js: false
+
 minimumReleaseAgeExclude:
   - '@next/*'
   - next
