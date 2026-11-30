@@ -1,9 +1,10 @@
 "use client"
 
-import React, { useState, useMemo } from "react"
+import React, { useState, useMemo, useEffect } from "react"
 import {
   AlertCircle,
   ArrowRight,
+  BookMarked,
   BookOpen,
   Briefcase,
   Check,
@@ -15,6 +16,7 @@ import {
   Compass,
   Cpu,
   DollarSign,
+  Download,
   ExternalLink,
   Filter,
   Flame,
@@ -39,6 +41,7 @@ import { toast } from "sonner"
 import type {
   Scenario,
   LearningRoadmap,
+  InterviewBook,
   InterviewPreparation,
   OpportunitiesAndBackup,
   JobListing,
@@ -46,6 +49,7 @@ import type {
   AlternativeCareerRoute,
 } from "@/lib/api"
 import { fetchCareerJobs } from "@/lib/api"
+import { buildDynamicPlatformJobs, downloadInterviewPrepPdf } from "@/lib/career-pdf"
 
 interface CareerScenarioStudioProps {
   decisionTitle: string
@@ -94,11 +98,37 @@ export function CareerScenarioStudioView({
     setExpandedHints((prev) => ({ ...prev, [qKey]: !prev[qKey] }))
   }
 
+  const [difficultyFilter, setDifficultyFilter] = useState<"All" | "Beginner" | "Intermediate" | "Advanced">("All")
+
+  // Extract role skills for dynamic job & internship search links
+  const extractedRoleSkills = useMemo(() => {
+    const skills: string[] = []
+    learningRoadmap?.stages?.forEach((st) => {
+      st.technologiesAndTools?.forEach((t) => skills.push(t))
+    })
+    return Array.from(new Set(skills)).slice(0, 6)
+  }, [learningRoadmap])
+
+  const defaultPlatformJobs = useMemo(
+    () => buildDynamicPlatformJobs(decisionTitle, extractedRoleSkills),
+    [decisionTitle, extractedRoleSkills]
+  )
+
   // Job Search & Filter State
-  const [jobPlatformFilter, setJobPlatformFilter] = useState<"All" | "LinkedIn" | "Naukri" | "Wellfound">("All")
+  const [jobPlatformFilter, setJobPlatformFilter] = useState<"All" | "LinkedIn" | "Naukri" | "Wellfound" | "Internshala">("All")
   const [jobSearchTerm, setJobSearchTerm] = useState("")
-  const [liveJobs, setLiveJobs] = useState<JobListing[]>(opportunities?.internshipOpportunities || [])
+  const [liveJobs, setLiveJobs] = useState<JobListing[]>(
+    opportunities?.internshipOpportunities?.length ? opportunities.internshipOpportunities : defaultPlatformJobs
+  )
   const [refreshingJobs, setRefreshingJobs] = useState(false)
+
+  useEffect(() => {
+    setLiveJobs(
+      opportunities?.internshipOpportunities?.length
+        ? opportunities.internshipOpportunities
+        : defaultPlatformJobs
+    )
+  }, [opportunities, defaultPlatformJobs])
 
   const handleRefreshJobs = async () => {
     setRefreshingJobs(true)
@@ -108,30 +138,34 @@ export function CareerScenarioStudioView({
         setLiveJobs(res.jobs)
         toast.success(`Refreshed ${res.jobs.length} verified listings and search channels.`)
       } else {
-        toast.info("Active channels are already up to date.")
+        setLiveJobs(defaultPlatformJobs)
+        toast.info("Live search channels updated for your active decision.")
       }
     } catch {
-      toast.error("Could not refresh listings. Check backend connection.")
+      setLiveJobs(defaultPlatformJobs)
+      toast.info("Updated direct platform search links for your active decision.")
     } finally {
       setRefreshingJobs(false)
     }
   }
 
   const filteredJobs = useMemo(() => {
-    const list = liveJobs.length ? liveJobs : opportunities?.internshipOpportunities || []
+    const list = liveJobs.length ? liveJobs : defaultPlatformJobs
     return list.filter((job) => {
       const matchesPlatform = jobPlatformFilter === "All" || job.platform === jobPlatformFilter
       const textToSearch = `${job.title} ${job.company} ${job.location} ${job.requiredSkills.join(" ")}`.toLowerCase()
       const matchesSearch = !jobSearchTerm.trim() || textToSearch.includes(jobSearchTerm.toLowerCase().trim())
       return matchesPlatform && matchesSearch
     })
-  }, [liveJobs, opportunities, jobPlatformFilter, jobSearchTerm])
+  }, [liveJobs, defaultPlatformJobs, jobPlatformFilter, jobSearchTerm])
 
-  // Count completed learning milestones
+  // Count completed learning milestones & individual sub-topics
   const totalChecklistItems = useMemo(() => {
     let count = 0
     if (learningRoadmap?.stages?.length) {
-      count += learningRoadmap.stages.length
+      learningRoadmap.stages.forEach((st) => {
+        count += st.skillsToMaster?.length ? st.skillsToMaster.length : 1
+      })
     } else if (optimisticScenario?.steps?.length) {
       count += optimisticScenario.steps.length
     }
@@ -142,6 +176,53 @@ export function CareerScenarioStudioView({
     }
     return count
   }, [learningRoadmap, interviewPrep, optimisticScenario, realisticScenario])
+
+  const recommendedBooks: InterviewBook[] = useMemo(() => {
+    if (interviewPrep?.recommendedBooks?.length) return interviewPrep.recommendedBooks
+    const roleLower = `${decisionTitle} ${goal}`.toLowerCase()
+    if (roleLower.includes("java")) {
+      return [
+        {
+          title: "Effective Java (3rd Edition)",
+          author: "Joshua Bloch",
+          whyItHelps: "Industry gold standard for mastering Core Java best practices, generics, lambdas, and concurrency questions.",
+          keyChapters: ["Creating & Destroying Objects", "Generics", "Concurrency"],
+        },
+        {
+          title: "Spring Start Here",
+          author: "Laurentiu Spilca",
+          whyItHelps: "Crystal-clear mental model of Spring IoC, Spring Boot REST APIs, transactions, and Spring Data.",
+          keyChapters: ["Spring Context & DI", "REST Services", "Spring Data & Transactions"],
+        },
+        {
+          title: "Cracking the Coding Interview",
+          author: "Gayle Laakmann McDowell",
+          whyItHelps: "Essential DSA patterns, complexity analysis, and system design prep for technical rounds.",
+          keyChapters: ["Arrays & Strings", "Trees & Graphs", "System Design & Scalability"],
+        },
+      ]
+    }
+    return [
+      {
+        title: "Designing Data-Intensive Applications",
+        author: "Martin Kleppmann",
+        whyItHelps: "Builds deep architectural intuition for databases, caching, distributed systems, and scalability interviews.",
+        keyChapters: ["Data Models & Query Languages", "Replication & Partitioning", "Consistency & Consensus"],
+      },
+      {
+        title: "Cracking the Coding Interview",
+        author: "Gayle Laakmann McDowell",
+        whyItHelps: "Structured problem-solving frameworks for DSA, technical screening, and behavioral storytelling.",
+        keyChapters: ["Big-O Notation", "Core Data Structures", "Behavioral STAR Method"],
+      },
+      {
+        title: "Clean Code",
+        author: "Robert C. Martin",
+        whyItHelps: "Sharpens code quality, SOLID design principles, and refactoring clarity expected in live coding rounds.",
+        keyChapters: ["Meaningful Names & Functions", "Error Handling", "Unit Tests"],
+      },
+    ]
+  }, [interviewPrep, decisionTitle, goal])
 
   const completedCount = useMemo(() => {
     return Object.values(completedItems).filter(Boolean).length
@@ -439,27 +520,43 @@ export function CareerScenarioStudioView({
                   {/* Stage Body */}
                   {isExpanded && (
                     <div style={{ padding: "20px", display: "grid", gap: 16 }}>
-                      {/* Skills & Technologies Tags */}
+                      {/* Interactive Sub-topics Checklist (synced with Preparation Progress) */}
                       <div>
                         <span style={{ fontSize: 11, fontWeight: 700, color: "#6f685d", letterSpacing: 0.5, display: "block", marginBottom: 6, textTransform: "uppercase" }}>
-                          Skills To Master at this Stage:
+                          Topics &amp; Sub-Topics To Master (Check off as you learn):
                         </span>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                          {stage.skillsToMaster.map((skill, sIdx) => (
-                            <span
-                              key={sIdx}
-                              style={{
-                                background: "#f4ede2",
-                                color: "#544324",
-                                fontSize: 12,
-                                padding: "4px 10px",
-                                borderRadius: 6,
-                                fontWeight: 500,
-                              }}
-                            >
-                              {skill}
-                            </span>
-                          ))}
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 6 }}>
+                          {stage.skillsToMaster.map((skill, sIdx) => {
+                            const skillKey = `stage-${stage.stageNumber}-skill-${sIdx}`
+                            const isSkillDone = Boolean(completedItems[skillKey])
+                            return (
+                              <label
+                                key={sIdx}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 8,
+                                  background: isSkillDone ? "#f0fdf4" : "#f4ede2",
+                                  color: isSkillDone ? "#065f46" : "#544324",
+                                  border: isSkillDone ? "1px solid #a7f3d0" : "1px solid transparent",
+                                  fontSize: 12,
+                                  padding: "6px 10px",
+                                  borderRadius: 6,
+                                  fontWeight: 500,
+                                  cursor: "pointer",
+                                  textDecoration: isSkillDone ? "line-through" : "none",
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isSkillDone}
+                                  onChange={() => toggleItem(skillKey)}
+                                  style={{ accentColor: "#10b981", cursor: "pointer" }}
+                                />
+                                <span>{skill}</span>
+                              </label>
+                            )
+                          })}
                         </div>
                       </div>
 
@@ -604,23 +701,86 @@ export function CareerScenarioStudioView({
       {/* ============================================================== */}
       {activeTab === "interview" && (
         <section style={{ display: "grid", gap: 18 }}>
-          {/* Header Overview Card */}
+          {/* Header Overview Card + PDF Download CTA */}
           <div style={{ background: "#ffffff", border: "1px solid #ebd9be", borderRadius: 10, padding: 20 }}>
-            <span className="eyebrow" style={{ color: "#8c6e3b" }}>
-              REALISTIC SCENARIO &bull; ENTRY-LEVEL EVALUATION SYLLABUS
-            </span>
-            <h3 style={{ fontSize: 20, fontWeight: 700, margin: "2px 0 6px", color: "#282521" }}>
-              {realisticScenario?.name || "Your Interview Preparation Syllabus"}
-            </h3>
-            <p style={{ fontSize: 13, color: "#6f685d", margin: 0 }}>
-              {interviewPrep?.overview ||
-                realisticScenario?.description ||
-                "Everything evaluated during technical screening, hands-on tests, and HR interviews."}
-            </p>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+              <div style={{ flex: "1 1 320px" }}>
+                <span className="eyebrow" style={{ color: "#8c6e3b" }}>
+                  REALISTIC SCENARIO &bull; ENTRY-LEVEL EVALUATION SYLLABUS
+                </span>
+                <h3 style={{ fontSize: 20, fontWeight: 700, margin: "2px 0 6px", color: "#282521" }}>
+                  {realisticScenario?.name || "Your Interview Preparation Syllabus"}
+                </h3>
+                <p style={{ fontSize: 13, color: "#6f685d", margin: 0 }}>
+                  {interviewPrep?.overview ||
+                    realisticScenario?.description ||
+                    "Everything evaluated during technical screening, hands-on tests, and HR interviews."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const file = downloadInterviewPrepPdf({
+                    decisionTitle,
+                    goal,
+                    interviewPrep,
+                    realisticScenario,
+                    books: recommendedBooks,
+                  })
+                  toast.success(`Downloaded ${file}`)
+                }}
+                className="button button-dark"
+                style={{ fontSize: 12.5, padding: "9px 16px", display: "inline-flex", alignItems: "center", gap: 7, flexShrink: 0 }}
+              >
+                <Download size={14} /> Generate &amp; Download PDF
+              </button>
+            </div>
             <div style={{ marginTop: 12, padding: "8px 12px", background: "#fbf6ec", border: "1px solid #eadbbd", borderRadius: 6, fontSize: 12, color: "#8c6e3b" }}>
               <strong>Notice:</strong> This syllabus represents standard industry hiring standards. LifeFlow does not guarantee interview offers or employment results.
             </div>
           </div>
+
+          {/* Recommended Books & Study Resources */}
+          {recommendedBooks.length > 0 && (
+            <div style={{ background: "#ffffff", border: "1px solid #ebd9be", borderRadius: 10, padding: 18 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
+                <BookMarked size={16} color="#8c6e3b" />
+                <h4 style={{ fontSize: 14, fontWeight: 700, margin: 0, color: "#282521", textTransform: "uppercase", letterSpacing: 0.5 }}>
+                  Recommended Books &amp; Study Resources
+                </h4>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
+                {recommendedBooks.map((book, bIdx) => (
+                  <div
+                    key={bIdx}
+                    style={{
+                      background: "#fbfaf8",
+                      border: "1px solid #eee6d8",
+                      borderRadius: 8,
+                      padding: 14,
+                    }}
+                  >
+                    <strong style={{ fontSize: 13.5, color: "#282521", display: "block" }}>{book.title}</strong>
+                    <span style={{ fontSize: 11.5, color: "#8c6e3b", fontWeight: 600, display: "block", marginBottom: 6 }}>
+                      by {book.author}
+                    </span>
+                    <p style={{ fontSize: 12, color: "#544b3f", margin: "0 0 8px", lineHeight: 1.5 }}>
+                      {book.whyItHelps}
+                    </p>
+                    {Boolean(book.keyChapters?.length) && (
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                        {book.keyChapters?.map((ch, cIdx) => (
+                          <span key={cIdx} style={{ background: "#f4ede2", color: "#544324", fontSize: 10.5, padding: "2px 6px", borderRadius: 4 }}>
+                            {ch}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Frequently Tested Concepts */}
           {Boolean(interviewPrep?.frequentlyTestedConcepts?.length) && (
@@ -639,10 +799,39 @@ export function CareerScenarioStudioView({
             </div>
           )}
 
-          {/* SUBJECT-WISE SYLLABUS LIST (or dynamic LLM realistic steps + outcomes) */}
+          {/* SUBJECT-WISE SYLLABUS LIST (with Difficulty Filter) */}
           {interviewPrep?.subjects?.length ? (
           <div style={{ display: "grid", gap: 14 }}>
-            {interviewPrep.subjects.map((subj, idx) => {
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: "#6f685d", textTransform: "uppercase", letterSpacing: 0.5 }}>
+                Technical Q&amp;A &amp; Syllabus by Difficulty
+              </span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {(["All", "Beginner", "Intermediate", "Advanced"] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setDifficultyFilter(lvl)}
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: 6,
+                      fontSize: 11.5,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      background: difficultyFilter === lvl ? "#24201c" : "#ffffff",
+                      color: difficultyFilter === lvl ? "#ffffff" : "#4a453e",
+                      border: "1px solid " + (difficultyFilter === lvl ? "#24201c" : "#e5dfd5"),
+                    }}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {interviewPrep.subjects
+              .filter((subj) => difficultyFilter === "All" || subj.expectedKnowledgeLevel === difficultyFilter)
+              .map((subj, idx) => {
               const isExpanded = expandedSubjects[subj.subjectName] ?? true
 
               return (
@@ -959,6 +1148,23 @@ export function CareerScenarioStudioView({
                       <strong>Problem Solved:</strong> {proj.problemSolved}
                     </p>
 
+                    {proj.architectureOverview && (
+                      <p style={{ fontSize: 12, color: "#443e37", lineHeight: 1.45, marginBottom: 10, background: "#ffffff", padding: "8px 10px", borderRadius: 6, border: "1px solid #eee6d8" }}>
+                        <strong>Architecture:</strong> {proj.architectureOverview}
+                      </p>
+                    )}
+
+                    {Boolean(proj.coreFeatures?.length) && (
+                      <div style={{ fontSize: 12, color: "#443e37", marginBottom: 10 }}>
+                        <strong>Core Features:</strong>
+                        <ul style={{ margin: "4px 0 0", paddingLeft: 16, lineHeight: 1.4 }}>
+                          {proj.coreFeatures?.map((feat, fIdx) => (
+                            <li key={fIdx}>{feat}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
                     <div style={{ marginBottom: 10 }}>
                       <span style={{ fontSize: 11, fontWeight: 700, color: "#8c6e3b", display: "block", marginBottom: 4 }}>
                         Technologies Used:
@@ -1045,8 +1251,8 @@ export function CareerScenarioStudioView({
               }}
             >
               {/* Platform Filter Tabs */}
-              <div style={{ display: "flex", gap: 6 }}>
-                {(["All", "LinkedIn", "Naukri", "Wellfound"] as const).map((platform) => (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {(["All", "LinkedIn", "Naukri", "Wellfound", "Internshala"] as const).map((platform) => (
                   <button
                     key={platform}
                     type="button"
@@ -1083,7 +1289,7 @@ export function CareerScenarioStudioView({
             {/* Notice distinguishing verified from search */}
             <div style={{ marginBottom: 14, fontSize: 11.5, color: "#8c6e3b", background: "#fdf8ee", padding: "8px 12px", borderRadius: 6, border: "1px solid #ebd9be" }}>
               <ShieldCheck size={14} style={{ display: "inline-block", marginRight: 5, verticalAlign: -2, color: "#10b981" }} />
-              <strong>Permitted Public Integration:</strong> External links open the official public search results on LinkedIn, Naukri, or Wellfound with exact 0-1 year experience and internship filters applied. No unauthorized web scraping is performed.
+              <strong>Permitted Public Integration:</strong> External links open official public search results on LinkedIn, Naukri, Internshala, and Wellfound with 0–1 year / Fresher / Internship filters applied.
             </div>
 
             {/* Job Listings Grid */}
@@ -1103,19 +1309,33 @@ export function CareerScenarioStudioView({
                     }}
                   >
                     <div>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
-                        <span
-                          style={{
-                            fontSize: 10,
-                            fontWeight: 700,
-                            padding: "2px 6px",
-                            borderRadius: 4,
-                            background: job.platform === "LinkedIn" ? "#0a66c2" : job.platform === "Naukri" ? "#2874f0" : "#ff5a5f",
-                            color: "#ffffff",
-                          }}
-                        >
-                          {job.platform}
-                        </span>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 6, marginBottom: 6 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              padding: "2px 6px",
+                              borderRadius: 4,
+                              background:
+                                job.platform === "LinkedIn"
+                                  ? "#0a66c2"
+                                  : job.platform === "Naukri"
+                                  ? "#2874f0"
+                                  : job.platform === "Internshala"
+                                  ? "#00a5ec"
+                                  : "#ff5a5f",
+                              color: "#ffffff",
+                            }}
+                          >
+                            {job.platform}
+                          </span>
+                          {job.categoryGroup && (
+                            <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 6px", borderRadius: 4, background: "#f4ede2", color: "#544324" }}>
+                              {job.categoryGroup}
+                            </span>
+                          )}
+                        </div>
                         <span style={{ fontSize: 10.5, color: "#8c6e3b", fontWeight: 600 }}>
                           {job.experienceLevel}
                         </span>
@@ -1154,7 +1374,7 @@ export function CareerScenarioStudioView({
                         className="button button-dark"
                         style={{ fontSize: 11.5, padding: "5px 10px", textDecoration: "none" }}
                       >
-                        Search on {job.platform} <ExternalLink size={11} />
+                        Apply on {job.platform} <ExternalLink size={11} />
                       </a>
                     </div>
                   </div>

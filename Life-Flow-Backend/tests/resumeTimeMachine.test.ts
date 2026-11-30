@@ -121,6 +121,27 @@ describe("Resume Time Machine — Gap Analysis & Roadmap Generation", () => {
         assert.ok(roadmap.milestones.every((m) => m.title && m.completionCriteria));
     });
 
+    test("should strictly prohibit React/Vue/AWS for non-engineering target careers", async () => {
+        const analysis = await analyzeResumeGapsWithAI(
+            baseResume,
+            "Financial Analyst",
+            "entry",
+            6,
+            15
+        );
+
+        const combined = [
+            ...analysis.skillGaps.map((g) => g.skill),
+            ...analysis.portfolioRecommendations,
+            ...analysis.certificationRecommendations,
+        ]
+            .join(" ")
+            .toLowerCase();
+
+        assert.ok(!/\b(vue|react|aws|kubernetes|spring boot|github)\b/i.test(combined));
+        assert.ok(analysis.skillGaps.some((g) => g.skill.toLowerCase().includes("financial")));
+    });
+
     test("should project +3, +6, and +12 month resumes strictly marking planned milestones as planned", () => {
         const sampleMilestones = [
             {

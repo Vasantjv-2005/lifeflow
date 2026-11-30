@@ -665,9 +665,17 @@ export interface InterviewSubject {
   checklist: string[]
 }
 
+export interface InterviewBook {
+  title: string
+  author: string
+  whyItHelps: string
+  keyChapters?: string[]
+}
+
 export interface InterviewPreparation {
   targetRole: string
   overview: string
+  recommendedBooks?: InterviewBook[]
   subjects: InterviewSubject[]
   frequentlyTestedConcepts: string[]
   hrInterviewQuestions: Array<{
@@ -682,8 +690,10 @@ export interface PracticalProject {
   name: string
   level: "Beginner" | "Intermediate" | "Advanced"
   problemSolved: string
+  architectureOverview?: string
   technologies: string[]
   skillsDemonstrated: string[]
+  coreFeatures?: string[]
   implementationSteps: string[]
   expectedOutput: string
   githubRecommendations: string
@@ -692,7 +702,7 @@ export interface PracticalProject {
 export interface JobListing {
   title: string
   company: string
-  platform: "LinkedIn" | "Naukri" | "Wellfound"
+  platform: "LinkedIn" | "Naukri" | "Wellfound" | "Internshala"
   location: string
   employmentType: string
   experienceLevel: string
@@ -702,6 +712,7 @@ export interface JobListing {
   lastVerifiedDate: string
   isVerifiedListing: boolean
   descriptionSnippet?: string
+  categoryGroup?: "Entry-Level Roles" | "Paid Internships" | "Startup Roles"
 }
 
 export interface JobMarketAnalysis {

@@ -29,6 +29,8 @@ const buildPlatformSearchUrls = (roleTitle, location) => {
         naukri: `https://www.naukri.com/${encodeURIComponent(slug)}-jobs?experience=0`,
         // Wellfound official startup search for internships & entry-level
         wellfound: `https://wellfound.com/jobs?role=${encodeURIComponent(slug)}&types=internship,full-time`,
+        // Internshala official paid internship search
+        internshala: `https://internshala.com/internships/keywords-${encodeURIComponent(slug)}/`,
     };
 };
 exports.buildPlatformSearchUrls = buildPlatformSearchUrls;
@@ -284,7 +286,23 @@ const getJobResearchForRole = (roleTitle, location, userSkills) => {
             applicationUrl: urls.wellfound,
             lastVerifiedDate: todayStr,
             isVerifiedListing: true,
+            categoryGroup: "Startup Roles",
             descriptionSnippet: `Direct access to startup founders and tech teams hiring junior ${roleTitle} talent on Wellfound.`,
+        },
+        {
+            title: `${roleTitle} Paid Internship`,
+            company: "Verified Internship Employers",
+            platform: "Internshala",
+            location: location || "Remote / India",
+            employmentType: "Paid Internship (3-6 Months)",
+            experienceLevel: "Fresher / Student",
+            requiredSkills: ["Core Fundamentals", "Hands-on Projects", "Git & GitHub"],
+            postedDate: "Active Listings",
+            applicationUrl: urls.internshala,
+            lastVerifiedDate: todayStr,
+            isVerifiedListing: true,
+            categoryGroup: "Paid Internships",
+            descriptionSnippet: `Browse verified paid internship openings for ${roleTitle} on Internshala with stipend and PPO opportunities.`,
         },
     ];
 };

@@ -77,7 +77,21 @@ const RESUME_SYSTEM_PROMPT =
     "You are LifeFlow Resume Intelligence. Analyze resumes and generate career-specific development plans. " +
     "CRITICAL TRUST RULE: Never fabricate a user's experience, education, certifications, projects, skills, or achievements. " +
     "Clearly distinguish existing information, user-reported information, planned activities, and future projections. " +
+    "STRICT DOMAIN ALIGNMENT RULE: Keep all Identified Skill Gaps, Experience Gaps, Recommended Capstones (portfolioRecommendations), and Recommended Credentials (certificationRecommendations) 100% tailored to the specific domain and seniority level of the user's Target Career Title. " +
+    "STRICTLY PROHIBIT suggesting software engineering, frontend web development (e.g., Vue.js, React, Angular), or cloud infrastructure certifications (e.g., AWS, Azure, GCP) unless the user's Target Career Title is explicitly a technical/engineering/cloud role. " +
     "When information is insufficient, state it as missing or unknown rather than inventing details. Return strictly valid JSON.";
+
+/**
+ * Determines whether the target career title is a technical / software / cloud / data engineering role.
+ */
+export const isTechnicalEngineeringCareer = (targetCareer: string): boolean => {
+    const lower = targetCareer.toLowerCase();
+    return /\b(software|developer|engineer|engineering|frontend|front-end|backend|back-end|full-stack|fullstack|devops|sre|cloud|aws|azure|gcp|cyber|security|soc|penetration|infosec|data scientist|data engineer|machine learning|ml|ai engineer|mobile|flutter|ios|android|qa|automation|architect|programmer|sysadmin|platform)\b/i.test(
+        lower
+    );
+};
+
+const OFF_DOMAIN_TECH_PATTERN = /\b(vue\.?js|react(?:\.js)?|angular|next\.?js|aws|amazon web services|azure|gcp|google cloud|kubernetes|terraform|docker|git|github|rest api|graphql|spring boot|node\.?js|typescript)\b/i;
 
 /**
  * Uses Groq to refine and parse raw resume text into structured fields.
@@ -224,6 +238,11 @@ export const analyzeResumeGapsWithAI = async (
             : "No certifications listed";
 
     try {
+        const isTechRole = isTechnicalEngineeringCareer(targetCareer);
+        const domainConstraintInstruction = isTechRole
+            ? `STRICT DOMAIN ALIGNMENT: "${targetCareer}" (${targetRoleLevel} level) is a technical role. Keep 100% of skillGaps, experienceGaps, portfolioRecommendations, and certificationRecommendations strictly aligned with "${targetCareer}" at the "${targetRoleLevel}" seniority level. Do NOT suggest unrelated frameworks or cloud certs that do not belong to "${targetCareer}".`
+            : `STRICT DOMAIN ALIGNMENT: "${targetCareer}" (${targetRoleLevel} level) is NOT a software engineering or cloud infrastructure role. You MUST STRICTLY PROHIBIT suggesting software engineering, frontend web development (e.g., Vue.js, React, Angular), Git/GitHub, or cloud infrastructure certifications (e.g., AWS, Azure, GCP, Kubernetes). Keep 100% of skillGaps, experienceGaps, portfolioRecommendations, and certificationRecommendations strictly tailored to the exact domain of "${targetCareer}" at the "${targetRoleLevel}" level.`;
+
         const response = await fetch(apiUrl, {
             method: "POST",
             headers: {
@@ -233,6 +252,7 @@ export const analyzeResumeGapsWithAI = async (
             body: JSON.stringify({
                 model,
                 temperature: 0.2,
+                max_tokens: 3072,
                 response_format: { type: "json_object" },
                 messages: [
                     { role: "system", content: RESUME_SYSTEM_PROMPT },
@@ -241,6 +261,8 @@ export const analyzeResumeGapsWithAI = async (
                         content: `Analyze this complete resume comprehensively for target career "${targetCareer}" (${targetRoleLevel} level, ${timelineMonths} months timeline, ${weeklyHours} hrs/week).
 
 CRITICAL INSTRUCTION: Analyze the WHOLE resume comprehensively. Evaluate all their verified skills, tools, full work experience, completed projects, education, and credentials against modern market expectations for a ${targetCareer}.
+
+${domainConstraintInstruction}
 
 Candidate: ${resume.personalInfo?.fullName || "Candidate"}
 Professional Summary: ${resume.summary || "N/A"}
@@ -266,11 +288,11 @@ ${rawText ? `Raw Document Excerpt:\n${rawText.slice(0, 15000)}` : ""}
 Generate a deep, holistic gap analysis. Return JSON with:
 - strengths: string[] (Specific strengths from their actual experience, projects, tools, or education)
 - existingDemonstratedSkills: string[] (Skills they genuinely possess that directly apply to ${targetCareer})
-- skillsNeedingImprovement: string[] (Skills they have touched on that need deeper production-level mastery)
+- skillsNeedingImprovement: string[] (Skills they have touched on that need deeper ${targetRoleLevel}-level mastery)
 - skillGaps: Array<{ skill: string, category: "technical"|"tool"|"soft"|"domain", priority: "high"|"medium"|"low", reason: string }>
-- experienceGaps: string[] (Practical gaps in real-world systems, architectures, or scale they haven't operated yet)
-- portfolioRecommendations: string[] (Exact capstone projects tailored to elevate their current background)
-- certificationRecommendations: string[] (Target certifications suited to their trajectory)
+- experienceGaps: string[] (Practical gaps in real-world ${targetCareer} workflows they haven't operated yet)
+- portfolioRecommendations: string[] (Exact ${targetCareer} capstone deliverables tailored to elevate their current background)
+- certificationRecommendations: string[] (Target credentials strictly suited to ${targetCareer} at ${targetRoleLevel} level)
 - readinessAssessment: { score: number (0-100), criteriaExplanation: string, summary: string, recommendedFocusAreas: string[] }`,
                     },
                 ],
@@ -280,23 +302,53 @@ Generate a deep, holistic gap analysis. Return JSON with:
 
         if (!response.ok) return fallback;
         const data = (await response.json()) as any;
-        const content = data.choices?.[0]?.message?.content;
-        if (!content) return fallback;
+        const rawContent = data.choices?.[0]?.message?.content;
+        if (!rawContent) return fallback;
 
-        const parsed = JSON.parse(content);
+        const cleanJson = String(rawContent)
+            .trim()
+            .replace(/```(?:json)?\s*/gi, "")
+            .replace(/```/g, "")
+            .trim();
+        const parsed = JSON.parse(cleanJson);
         const rawGaps = Array.isArray(parsed.skillGaps) ? parsed.skillGaps : fallback.skillGaps;
-        const sanitizedGaps = rawGaps.map((g: any) => {
-            const rawCat = String(g?.category || "technical").toLowerCase();
-            const category = ["technical", "tool", "soft", "domain"].includes(rawCat) ? rawCat : "technical";
+        let sanitizedGaps = rawGaps.map((g: any) => {
+            const rawCat = String(g?.category || (isTechRole ? "technical" : "domain")).toLowerCase();
+            const category = ["technical", "tool", "soft", "domain"].includes(rawCat) ? rawCat : "domain";
             const rawPri = String(g?.priority || "high").toLowerCase();
             const priority = ["high", "medium", "low"].includes(rawPri) ? rawPri : "medium";
             return {
-                skill: String(g?.skill || "Technical Competency"),
+                skill: String(g?.skill || "Core Domain Competency"),
                 category,
                 priority,
                 reason: String(g?.reason || ""),
             };
         });
+
+        let portfolioRecs: string[] = Array.isArray(parsed.portfolioRecommendations)
+            ? parsed.portfolioRecommendations.map(String)
+            : fallback.portfolioRecommendations;
+        let certRecs: string[] = Array.isArray(parsed.certificationRecommendations)
+            ? parsed.certificationRecommendations.map(String)
+            : fallback.certificationRecommendations;
+
+        // Guardrail: strip off-domain software/frontend/cloud items if targetCareer is NOT a technical/engineering role
+        if (!isTechRole) {
+            const filteredGaps = sanitizedGaps.filter(
+                (g: any) => !OFF_DOMAIN_TECH_PATTERN.test(g.skill)
+            );
+            sanitizedGaps = filteredGaps.length > 0 ? filteredGaps : fallback.skillGaps;
+
+            const filteredPortfolio = portfolioRecs.filter(
+                (p) => !OFF_DOMAIN_TECH_PATTERN.test(p)
+            );
+            portfolioRecs = filteredPortfolio.length > 0 ? filteredPortfolio : fallback.portfolioRecommendations;
+
+            const filteredCerts = certRecs.filter(
+                (c) => !OFF_DOMAIN_TECH_PATTERN.test(c)
+            );
+            certRecs = filteredCerts.length > 0 ? filteredCerts : fallback.certificationRecommendations;
+        }
 
         return {
             strengths: Array.isArray(parsed.strengths) ? parsed.strengths.map(String) : fallback.strengths,
@@ -304,8 +356,8 @@ Generate a deep, holistic gap analysis. Return JSON with:
             skillsNeedingImprovement: Array.isArray(parsed.skillsNeedingImprovement) ? parsed.skillsNeedingImprovement.map(String) : fallback.skillsNeedingImprovement,
             skillGaps: sanitizedGaps,
             experienceGaps: Array.isArray(parsed.experienceGaps) ? parsed.experienceGaps.map(String) : fallback.experienceGaps,
-            portfolioRecommendations: Array.isArray(parsed.portfolioRecommendations) ? parsed.portfolioRecommendations.map(String) : fallback.portfolioRecommendations,
-            certificationRecommendations: Array.isArray(parsed.certificationRecommendations) ? parsed.certificationRecommendations.map(String) : fallback.certificationRecommendations,
+            portfolioRecommendations: portfolioRecs,
+            certificationRecommendations: certRecs,
             readinessAssessment: {
                 score: typeof parsed.readinessAssessment?.score === "number" ? Math.min(100, Math.max(0, parsed.readinessAssessment.score)) : fallback.readinessAssessment.score,
                 criteriaExplanation: String(parsed.readinessAssessment?.criteriaExplanation || fallback.readinessAssessment.criteriaExplanation),
@@ -573,10 +625,24 @@ export const generateDomainAnalysisFallback = (
     timelineMonths: number
 ): AIResumeAnalysisResult => {
     const lowerCareer = targetCareer.toLowerCase();
+    const isTechRole = isTechnicalEngineeringCareer(targetCareer);
 
-    let domainSkills: string[] = ["Git", "REST APIs", "System Design", "Agile", "Testing"];
-    let expGaps: string[] = ["Production deployment experience", "High-concurrency systems"];
-    let certRecs: string[] = ["Industry Standard Associate Certification"];
+    let domainSkills: string[] = [
+        `${targetCareer} Core Methodology`,
+        "Stakeholder Communication",
+        "Strategic Planning & KPI Analysis",
+        "Domain Case Studies & Execution",
+        "Cross-Functional Collaboration",
+    ];
+    let expGaps: string[] = [
+        `End-to-end ownership of ${roleLevel}-level ${targetCareer} initiatives`,
+        `Quantified business impact and measurable ${targetCareer} deliverables`,
+    ];
+    let certRecs: string[] = [`Recognized ${targetCareer} Professional Credential`];
+    let portfolioRecs: string[] = [
+        `Create 2 comprehensive ${targetCareer} case studies demonstrating end-to-end problem solving and measurable outcomes.`,
+        `Assemble a structured portfolio deck showcasing your ${targetCareer} methodology, metrics, and executive summaries.`,
+    ];
 
     if (lowerCareer.includes("cloud") || lowerCareer.includes("devops")) {
         domainSkills = ["Docker", "Kubernetes", "Terraform", "AWS (EC2, S3, IAM, VPC)", "CI/CD", "Linux", "Prometheus"];
@@ -590,18 +656,50 @@ export const generateDomainAnalysisFallback = (
         domainSkills = ["Core Java 21", "Spring Boot 3", "Spring Security", "Hibernate/JPA", "PostgreSQL", "Kafka", "Docker", "JUnit/Mockito"];
         expGaps = ["Distributed microservices transaction handling", "Virtual Threads concurrency tuning"];
         certRecs = ["Oracle Certified Professional: Java SE 21 Developer", "Spring Professional Certification"];
+    } else if (lowerCareer.includes("data analyst")) {
+        domainSkills = ["SQL (Joins, Window Functions)", "Excel / Power Query", "Tableau / Power BI", "Data Cleaning & Modeling", "KPI & Funnel Analysis"];
+        expGaps = ["Executive-ready BI dashboards tied to business KPIs", "End-to-end exploratory analysis on real datasets"];
+        certRecs = ["Google Data Analytics Professional Certificate", "Microsoft Certified: Power BI Data Analyst Associate"];
     } else if (lowerCareer.includes("data") || lowerCareer.includes("ai") || lowerCareer.includes("machine learning")) {
         domainSkills = ["Python (NumPy, Pandas)", "SQL", "Scikit-Learn", "PyTorch", "FastAPI", "RAG with Vector DBs", "Docker"];
         expGaps = ["End-to-end model serving pipeline", "Quantitative evaluation metrics in production"];
-        certRecs = ["DeepLearning.AI Machine Learning Specialization", "AWS Certified Machine Learning - Specialty"];
+        certRecs = ["DeepLearning.AI Machine Learning Specialization", "TensorFlow / PyTorch Applied ML Certificate"];
     } else if (lowerCareer.includes("mobile") || lowerCareer.includes("flutter")) {
         domainSkills = ["Flutter", "Dart", "BLoC/Provider", "REST Integration", "Offline SQLite", "Push Notifications", "App Store Publishing"];
         expGaps = ["Live production apps published on Google Play or Apple App Store", "Native platform channel integration"];
-        certRecs = ["Google Associate Android Developer", "Meta React Native Specialization"];
+        certRecs = ["Google Associate Android Developer", "Flutter Certified Application Developer"];
     } else if (lowerCareer.includes("design") || lowerCareer.includes("ui") || lowerCareer.includes("ux")) {
         domainSkills = ["Figma (Auto-layout, Components)", "Design Systems", "User Research", "Wireframing", "Clickable Prototypes", "Usability Testing"];
         expGaps = ["Documented case study with before/after user validation data", "Developer design tokens handoff"];
         certRecs = ["Google UX Design Professional Certificate", "Nielsen Norman Group UX Master"];
+        portfolioRecs = [
+            "Publish 2–3 end-to-end UX case studies detailing user research, wireframes, usability testing, and measurable design outcomes.",
+            "Build a documented Figma component library and interactive prototype showcasing accessible design systems.",
+        ];
+    } else if (lowerCareer.includes("product manager") || lowerCareer.includes("product management")) {
+        domainSkills = ["Product Strategy & Roadmapping", "User Discovery & PRDs", "Prioritization Frameworks (RICE, MoSCoW)", "Product Analytics & A/B Testing", "Go-To-Market Alignment"];
+        expGaps = ["0-to-1 product specification and cross-functional launch ownership", "Metric-driven feature prioritization backed by user research"];
+        certRecs = ["Pragmatic Institute Product Management (PMC)", "Product School / Reforge Product Strategy"];
+        portfolioRecs = [
+            "Write 2 detailed Product Requirements Documents (PRDs) with user personas, success metrics (North Star & guardrails), and launch plans.",
+            "Publish a product teardown and roadmap prioritization case study for a real-world B2B or B2C product.",
+        ];
+    } else if (lowerCareer.includes("finance") || lowerCareer.includes("financial") || lowerCareer.includes("account")) {
+        domainSkills = ["Financial Modeling (DCF, 3-Statement)", "Excel (Pivot Tables, VBA/Power Query)", "Valuation & Variance Analysis", "GAAP / IFRS Principles", "Risk & Portfolio Reporting"];
+        expGaps = ["Full 3-statement financial model and sensitivity analysis", "Executive variance reporting and forecasting accuracy"];
+        certRecs = ["CFA Level I / CFA Investment Foundations", "FMVA (Financial Modeling & Valuation Analyst)"];
+    } else if (lowerCareer.includes("marketing") || lowerCareer.includes("growth") || lowerCareer.includes("brand")) {
+        domainSkills = ["Campaign Strategy & Positioning", "SEO / SEM & Paid Acquisition", "Conversion Rate Optimization", "Google Analytics / Attribution", "Lifecycle & Content Marketing"];
+        expGaps = ["Full-funnel campaign execution with CAC/ROAS tracking", "Multi-channel growth experimentation"];
+        certRecs = ["HubSpot Inbound & Content Marketing Certification", "Google Analytics (GA4) Certification"];
+    } else if (isTechRole) {
+        domainSkills = ["Git", "REST APIs", "System Design", "Automated Testing", "CI/CD"];
+        expGaps = ["Production deployment experience", "Scalable architecture and observability"];
+        certRecs = [`${targetCareer} Industry Standard Certification`];
+        portfolioRecs = [
+            `Build 2 production-grade, deployed capstones demonstrating end-to-end ${targetCareer} workflows.`,
+            `Publish clean GitHub repositories with architecture diagrams and live demo links.`,
+        ];
     }
 
     const demonstrated = resume.skills.filter((s) => domainSkills.some((ds) => ds.toLowerCase().includes(s.toLowerCase())));
@@ -609,7 +707,7 @@ export const generateDomainAnalysisFallback = (
 
     const skillGaps: ISkillGap[] = missing.map((s, idx) => ({
         skill: s,
-        category: "technical",
+        category: isTechRole ? "technical" : "domain",
         priority: idx < 3 ? "high" : idx < 6 ? "medium" : "low",
         reason: `Essential prerequisite competency for ${roleLevel} ${targetCareer} candidates.`,
     }));
@@ -617,17 +715,14 @@ export const generateDomainAnalysisFallback = (
     return {
         strengths: [
             `Demonstrated foundational knowledge in ${resume.skills.slice(0, 3).join(", ") || "core academic concepts"}.`,
-            `Documented education with structured technical exposure.`,
+            `Documented education and background aligned with structured growth.`,
             `Clear commitment to upskilling toward ${targetCareer}.`,
         ],
         existingDemonstratedSkills: demonstrated.length > 0 ? demonstrated : [resume.skills[0] || "Foundational Problem Solving"],
         skillsNeedingImprovement: demonstrated.slice(0, 2),
         skillGaps,
         experienceGaps: expGaps,
-        portfolioRecommendations: [
-            `Build 2 production-grade, deployed capstones demonstrating end-to-end ${targetCareer} workflows.`,
-            `Publish clean GitHub repositories with architecture diagrams and live demo links.`,
-        ],
+        portfolioRecommendations: portfolioRecs,
         certificationRecommendations: certRecs,
         readinessAssessment: {
             score: Math.min(85, Math.max(35, 40 + demonstrated.length * 8)),
