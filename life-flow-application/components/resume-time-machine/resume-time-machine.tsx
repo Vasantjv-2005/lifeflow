@@ -2000,7 +2000,19 @@ export function ResumeTimeMachine() {
       )}
 
       {/* TAB 5: SIDE-BY-SIDE DIFF COMPARISON */}
-      {activeTab === "compare" && (
+      {activeTab === "compare" && (() => {
+        const diffHorizon = selectedHorizonMonths > 0 ? selectedHorizonMonths : 3
+        const diffProjRecord = projections.find((p) => p.projectionTimelineMonths === diffHorizon)
+        const diffProjected = diffProjRecord?.projectedContent || currentOrProjectedContent
+        const baselineSkills = currentResume?.parsedContent.skills || []
+        const baselineSkillsLower = new Set(baselineSkills.map((s) => s.toLowerCase()))
+        const projectedSkills = diffProjected?.skills || baselineSkills
+        const newEvolvedSkills = projectedSkills.filter((s) => !baselineSkillsLower.has(s.toLowerCase()))
+        const baselineProjects = currentResume?.parsedContent.projects || []
+        const plannedCapstones = (diffProjected?.projects || []).filter((p) => p.isPlanned)
+        const plannedCerts = (diffProjected?.certifications || []).filter((c) => c.isPlanned)
+
+        return (
         <div>
           <div style={{ marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div>
@@ -2020,10 +2032,10 @@ export function ResumeTimeMachine() {
                   style={{
                     padding: "6px 12px",
                     fontSize: 12,
-                    fontWeight: selectedHorizonMonths === m ? 700 : 500,
+                    fontWeight: diffHorizon === m ? 700 : 500,
                     borderRadius: 6,
-                    backgroundColor: selectedHorizonMonths === m ? "#292524" : "#faf8f5",
-                    color: selectedHorizonMonths === m ? "#fff" : "#57534e",
+                    backgroundColor: diffHorizon === m ? "#292524" : "#faf8f5",
+                    color: diffHorizon === m ? "#fff" : "#57534e",
                     border: "1px solid #e7e2da",
                     cursor: "pointer",
                   }}
@@ -2035,7 +2047,7 @@ export function ResumeTimeMachine() {
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
-            {/* Left: Current Resume */}
+            {/* Left: Current Baseline (Verified) */}
             <div style={{ padding: 20, backgroundColor: "#fff", borderRadius: 12, border: "1px solid #e7e2da" }}>
               <div style={{ borderBottom: "1px solid #e7e2da", paddingBottom: 10, marginBottom: 14 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, color: "#059669", textTransform: "uppercase" }}>
@@ -2047,23 +2059,37 @@ export function ResumeTimeMachine() {
               </div>
 
               <div style={{ marginBottom: 14 }}>
-                <div style={{ fontSize: 11, fontWeight: 600, color: "#78716c", marginBottom: 4 }}>Skills ({currentResume?.parsedContent.skills.length})</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                  {currentResume?.parsedContent.skills.map((s, i) => (
-                    <span key={i} style={{ fontSize: 11, padding: "2px 7px", backgroundColor: "#f5f5f4", borderRadius: 4, color: "#44403c" }}>
-                      {s}
-                    </span>
-                  ))}
+                <div style={{ fontSize: 11, fontWeight: 600, color: "#78716c", marginBottom: 4 }}>
+                  Skills ({baselineSkills.length})
                 </div>
+                {baselineSkills.length > 0 ? (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                    {baselineSkills.map((s, i) => (
+                      <span key={i} style={{ fontSize: 11, padding: "2px 7px", backgroundColor: "#f5f5f4", borderRadius: 4, color: "#44403c" }}>
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 12, color: "#a8a29e", fontStyle: "italic" }}>
+                    No skills explicitly listed in baseline resume.
+                  </div>
+                )}
               </div>
 
               <div>
                 <div style={{ fontSize: 11, fontWeight: 600, color: "#78716c", marginBottom: 4 }}>Projects</div>
-                {currentResume?.parsedContent.projects.map((p, i) => (
-                  <div key={i} style={{ fontSize: 12, color: "#44403c", marginBottom: 4 }}>
-                    • <strong>{p.name}</strong>: {p.description}
+                {baselineProjects.length > 0 ? (
+                  baselineProjects.map((p, i) => (
+                    <div key={i} style={{ fontSize: 12, color: "#44403c", marginBottom: 4 }}>
+                      • <strong>{p.name}</strong>: {p.description}
+                    </div>
+                  ))
+                ) : (
+                  <div style={{ fontSize: 12, color: "#a8a29e", fontStyle: "italic" }}>
+                    No standalone projects listed in baseline resume
                   </div>
-                ))}
+                )}
               </div>
             </div>
 
@@ -2071,20 +2097,20 @@ export function ResumeTimeMachine() {
             <div style={{ padding: 20, backgroundColor: "#fff", borderRadius: 12, border: "1px solid #fde68a" }}>
               <div style={{ borderBottom: "1px solid #fde68a", paddingBottom: 10, marginBottom: 14 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, color: "#b45309", textTransform: "uppercase" }}>
-                  Projected +{selectedHorizonMonths} Months (Planned Horizon)
+                  Projected +{diffHorizon} Months (Planned Horizon)
                 </span>
                 <div style={{ fontSize: 16, fontWeight: 700, color: "#1c1917", marginTop: 2 }}>
-                  {currentOrProjectedContent?.personalInfo.fullName || "Candidate"} — {targetCareer}
+                  {diffProjected?.personalInfo.fullName || "Candidate"} — {targetCareer}
                 </div>
               </div>
 
               <div style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: 11, fontWeight: 600, color: "#78716c", marginBottom: 4 }}>
-                  Evolved Skills ({currentOrProjectedContent?.skills.length})
+                  Evolved Skills ({projectedSkills.length}{newEvolvedSkills.length > 0 ? ` • +${newEvolvedSkills.length} new` : ""})
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                  {currentOrProjectedContent?.skills.map((s, i) => {
-                    const isNew = !currentResume?.parsedContent.skills.includes(s)
+                  {projectedSkills.map((s, i) => {
+                    const isNew = !baselineSkillsLower.has(s.toLowerCase())
                     return (
                       <span
                         key={i}
@@ -2098,7 +2124,7 @@ export function ResumeTimeMachine() {
                           border: isNew ? "1px solid #93c5fd" : "none",
                         }}
                       >
-                        {s} {isNew && "★"}
+                        {isNew ? `+${s}` : s} {isNew && "★"}
                       </span>
                     )
                   })}
@@ -2107,20 +2133,32 @@ export function ResumeTimeMachine() {
 
               <div>
                 <div style={{ fontSize: 11, fontWeight: 600, color: "#78716c", marginBottom: 4 }}>
-                  Planned Capstones & Certifications
+                  Planned Capstones &amp; Certifications
                 </div>
-                {currentOrProjectedContent?.projects
-                  .filter((p) => p.isPlanned)
-                  .map((p, i) => (
-                    <div key={i} style={{ fontSize: 12, color: "#92400e", marginBottom: 6, backgroundColor: "#fef3c7", padding: 6, borderRadius: 4 }}>
-                      ★ <strong>{p.name}</strong>: {p.description}
-                    </div>
-                  ))}
+                {plannedCapstones.length === 0 && plannedCerts.length === 0 ? (
+                  <div style={{ fontSize: 12, color: "#a8a29e", fontStyle: "italic" }}>
+                    Generate your Gap Analysis &amp; Roadmap to populate planned capstones for +{diffHorizon} months.
+                  </div>
+                ) : (
+                  <>
+                    {plannedCapstones.map((p, i) => (
+                      <div key={`cap-${i}`} style={{ fontSize: 12, color: "#92400e", marginBottom: 6, backgroundColor: "#fef3c7", padding: 6, borderRadius: 4 }}>
+                        ★ <strong>{p.name}</strong>: {p.description}
+                      </div>
+                    ))}
+                    {plannedCerts.map((c, i) => (
+                      <div key={`cert-${i}`} style={{ fontSize: 12, color: "#065f46", marginBottom: 6, backgroundColor: "#ecfdf5", padding: 6, borderRadius: 4 }}>
+                        ★ <strong>{c.name}</strong> ({c.issuer})
+                      </div>
+                    ))}
+                  </>
+                )}
               </div>
             </div>
           </div>
         </div>
-      )}
+        )
+      })()}
 
       {/* TAB 6: VERSION SNAPSHOTS & AUDIT LOG */}
       {activeTab === "snapshots" && (

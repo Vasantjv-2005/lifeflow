@@ -99,7 +99,7 @@ const parseResumeTextHeuristically = (rawText) => {
             fullName = firstLine;
         }
     }
-    // Common skill keywords
+    // Common multi-domain skill keywords (tech + finance + marketing + healthcare + operations)
     const commonSkillKeywords = [
         "Python", "JavaScript", "TypeScript", "Java", "C++", "C#", "Go", "Rust", "PHP", "Ruby",
         "React", "Next.js", "Vue", "Angular", "Node.js", "Express", "Spring Boot", "Django", "FastAPI", "Flask",
@@ -108,7 +108,11 @@ const parseResumeTextHeuristically = (rawText) => {
         "Docker", "Kubernetes", "AWS", "Azure", "GCP", "Terraform", "Linux", "Git", "GitHub", "GitLab",
         "CI/CD", "Kafka", "RabbitMQ", "REST APIs", "GraphQL", "Microservices",
         "Machine Learning", "Deep Learning", "PyTorch", "TensorFlow", "Scikit-Learn", "Pandas", "NumPy",
-        "Figma", "UI/UX", "Wireframing", "Agile", "Scrum", "Jira", "Cybersecurity", "Network Security"
+        "Figma", "UI/UX", "Wireframing", "Agile", "Scrum", "Jira", "Cybersecurity", "Network Security",
+        "GAAP", "IFRS", "Financial Modeling", "QuickBooks", "Excel", "SAP", "Budgeting", "Forecasting",
+        "Variance Analysis", "Auditing", "Taxation", "Bookkeeping", "Accounts Payable", "Accounts Receivable",
+        "SEO", "SEM", "Google Analytics", "HubSpot", "Salesforce", "CRM", "Copywriting", "Content Strategy",
+        "HIPAA", "EHR", "Epic", "Patient Care", "ICD-10", "Clinical Operations", "Supply Chain", "Six Sigma"
     ];
     const detectedSkills = [];
     const lowerRaw = rawText.toLowerCase();
@@ -119,52 +123,92 @@ const parseResumeTextHeuristically = (rawText) => {
             detectedSkills.push(skill);
         }
     }
-    // Extract Education sections
+    // Also extract explicit items listed under a "Skills" / "Core Competencies" section header
+    const skillsSectionMatch = rawText.match(/(?:^|\n)\s*(?:technical\s+skills|core\s+competencies|skills|tools\s*&\s*technologies)\s*[:\-]?\s*\n?([\s\S]{3,500}?)(?=\n\s*(?:experience|work\s+history|employment|education|projects|certifications|summary|achievements|languages)\b|$)/i);
+    if (skillsSectionMatch?.[1]) {
+        skillsSectionMatch[1]
+            .split(/[,•|/\n]+/)
+            .map((s) => s.replace(/^[-*•\s]+/, "").trim())
+            .filter((s) => s.length >= 2 && s.length <= 40 && !/^(and|or|with|including)$/i.test(s))
+            .slice(0, 20)
+            .forEach((s) => {
+            if (!detectedSkills.some((d) => d.toLowerCase() === s.toLowerCase())) {
+                detectedSkills.push(s);
+            }
+        });
+    }
+    const isProseFragment = (text) => {
+        const t = text.trim();
+        if (t.length < 4 || t.length > 90)
+            return true;
+        if (/^(while|and|or|with|including|using|for|to|of|in|on|at|ms\b)/i.test(t))
+            return true;
+        if (/^\(|^[a-z]/.test(t))
+            return true;
+        if (/\)\s*$/.test(t) && !t.includes("("))
+            return true;
+        return false;
+    };
+    // Extract Education sections strictly (preventing "ms Analysis..." from matching "M.S")
     const education = [];
-    const eduMatches = rawText.match(/(?:Bachelor|Master|B\.?Tech|B\.?S|M\.?S|Ph\.?D|Associate|Diploma)[^\n,.]+/gi);
+    const eduRegex = /\b(?:Bachelor(?:'s)?(?:\s+of\s+[A-Za-z\s]+)?|Master(?:'s)?(?:\s+of\s+[A-Za-z\s]+)?|B\.?Tech|B\.?S\.?(?=\s|,|$)|M\.?S\.?(?=\s|,|$)|B\.?A\.?(?=\s|,|$)|M\.?B\.?A\.?|B\.?Com|M\.?Com|Ph\.?D\.?|Associate\s+Degree|Diploma\s+in\s+[A-Za-z\s]+)\b[^\n,;]*/g;
+    const eduMatches = rawText.match(eduRegex);
     if (eduMatches) {
-        eduMatches.slice(0, 3).forEach((deg) => {
+        eduMatches
+            .map((d) => d.trim())
+            .filter((d) => d.length >= 4 && d.length <= 100)
+            .slice(0, 3)
+            .forEach((deg) => {
             education.push({
-                degree: deg.trim(),
+                degree: deg,
                 institution: "Institution Listed on Resume",
             });
         });
     }
     // Extract Experience blocks
     const experience = [];
-    const expRegex = /(?:Software Engineer|Developer|Analyst|Intern|Architect|Manager|Designer|Consultant|Administrator)[^\n]*/gi;
+    const expRegex = /\b(?:Software Engineer|Developer|Accountant|Financial Analyst|Marketing Manager|Nurse|Healthcare|Operations Manager|Project Manager|Product Manager|Analyst|Intern|Architect|Manager|Designer|Consultant|Administrator|Specialist|Coordinator)\b[^\n]*/gi;
     const expMatches = rawText.match(expRegex);
     if (expMatches) {
-        expMatches.slice(0, 5).forEach((role) => {
+        expMatches
+            .map((r) => r.trim())
+            .filter((r) => r.length >= 5 && r.length <= 90)
+            .slice(0, 5)
+            .forEach((role) => {
             experience.push({
                 company: "Organization Listed on Resume",
-                role: role.trim(),
+                role,
                 description: "Verified historical engagement extracted from resume.",
             });
         });
     }
-    // Extract Projects
+    // Extract Projects strictly from explicit "Project:" lines (no prose fragment leaks)
     const projects = [];
-    const projRegex = /Project[s]?[:\s-]*([^\n]+)/gi;
+    const projRegex = /(?:^|\n)\s*(?:Project\s*\d*|Capstone)\s*[:\-]\s*([^\n]+)/gi;
     let pMatch;
     while ((pMatch = projRegex.exec(rawText)) !== null && projects.length < 4) {
-        if (pMatch[1] && pMatch[1].length > 3) {
+        const candidate = pMatch[1]?.trim() || "";
+        if (candidate && !isProseFragment(candidate)) {
             projects.push({
-                name: pMatch[1].trim(),
+                name: candidate,
                 description: "Project listed in verified resume.",
                 technologies: [],
                 isPlanned: false,
             });
         }
     }
-    // Certifications
+    // Certifications strictly matched (no prose fragments)
     const certifications = [];
-    const certRegex = /(?:Certified|Certification|AWS Certified|CompTIA|Oracle Certified|Google Cloud Certified)[^\n,]*/gi;
+    const certRegex = /\b(?:CPA|CFA|CMA|PMP|SHRM-CP|PHR|RN|AWS Certified|CompTIA|Oracle Certified|Google Cloud Certified|Microsoft Certified|HubSpot Certified|Six Sigma)\b[^\n,]*/gi;
     const certMatches = rawText.match(certRegex);
     if (certMatches) {
-        certMatches.slice(0, 4).forEach((cert) => {
+        certMatches
+            .map((c) => c.trim())
+            .filter((c) => c.length >= 3 && c.length <= 80 && !isProseFragment(c))
+            .slice(0, 4)
+            .forEach((cert) => {
             certifications.push({
-                name: cert.trim(),
+                name: cert,
                 issuer: "Credential Authority",
                 isPlanned: false,
             });
@@ -180,14 +224,10 @@ const parseResumeTextHeuristically = (rawText) => {
             portfolio: portfolioMatch ? portfolioMatch[0] : "",
         },
         summary: lines.slice(1, 4).join(" ").slice(0, 500) || "Professional profile summarized from uploaded resume.",
-        education: education.length > 0 ? education : [
-            { institution: "University / Institute", degree: "Undergraduate / Graduate Studies" }
-        ],
-        experience: experience.length > 0 ? experience : [
-            { company: "Previous Engagement", role: "Professional Experience", description: "Experience referenced in resume." }
-        ],
-        skills: detectedSkills.length > 0 ? Array.from(new Set(detectedSkills)) : ["Problem Solving", "Communication", "Technical Fundamentals"],
-        technicalTools: detectedSkills.filter((s) => ["Git", "Docker", "VS Code", "Postman", "Linux", "Figma", "Jira"].includes(s)),
+        education,
+        experience,
+        skills: Array.from(new Set(detectedSkills)),
+        technicalTools: detectedSkills.filter((s) => ["Git", "Docker", "VS Code", "Postman", "Linux", "Figma", "Jira", "Excel", "QuickBooks", "SAP", "Google Analytics", "HubSpot", "Salesforce", "Epic"].includes(s)),
         projects,
         certifications,
         languages: ["English"],
