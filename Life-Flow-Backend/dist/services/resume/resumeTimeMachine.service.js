@@ -211,10 +211,11 @@ class ResumeTimeMachineService {
             status: "planned",
         }));
         const milestones = await ResumeMilestone_1.default.insertMany(milestoneDocsToInsert);
-        // 4. Generate 3, 6, and 12-Month Projections
-        const month3Proj = (0, resumeAI_service_1.projectFutureResume)(resume.parsedContent, input.targetCareer, 3, roadmapData.milestones);
-        const month6Proj = (0, resumeAI_service_1.projectFutureResume)(resume.parsedContent, input.targetCareer, 6, roadmapData.milestones);
-        const month12Proj = (0, resumeAI_service_1.projectFutureResume)(resume.parsedContent, input.targetCareer, 12, roadmapData.milestones);
+        // 4. Generate dynamic AI Horizon Guides + 3, 6, and 12-Month Projections
+        const aiHorizons = await (0, resumeAI_service_1.generateHorizonGuidesWithAI)(resume.parsedContent, analysisData, input.targetCareer, input.targetRoleLevel, input.timelineMonths, input.weeklyHoursAvailable, roadmapData.milestones);
+        const month3Proj = (0, resumeAI_service_1.projectFutureResume)(resume.parsedContent, input.targetCareer, 3, roadmapData.milestones, aiHorizons);
+        const month6Proj = (0, resumeAI_service_1.projectFutureResume)(resume.parsedContent, input.targetCareer, 6, roadmapData.milestones, aiHorizons);
+        const month12Proj = (0, resumeAI_service_1.projectFutureResume)(resume.parsedContent, input.targetCareer, 12, roadmapData.milestones, aiHorizons);
         // Clean up previous projections for this resume if any
         await ResumeProjection_1.default.deleteMany({ resumeId: resume._id });
         const projectionDocs = [

@@ -40,78 +40,24 @@ interface FoundationsGuideViewProps {
 }
 
 export function FoundationsGuideView({ targetCareer, data }: FoundationsGuideViewProps) {
-  const coreConcepts = data?.coreConcepts || [
-    "V8 JavaScript Engine & Runtime Internals (Call Stack, Memory Heap, Event Loop)",
-    "Asynchronous Programming (Promises, async/await, Microtasks vs Macrotasks)",
-    "HTTP Protocols & RESTful Architecture (Headers, Status Codes, CORS, Authentication)",
-    "Strict TypeScript Type Safety (Generics, Discriminated Unions, Utility Types)",
-    "Relational & Document Database Schema Design (ACID, Normalization, Compound Indexes)",
-    "Component Lifecycle & Virtual DOM Reconciliation (State Encapsulation, Custom Hooks)",
-  ]
+  const coreConcepts = data?.coreConcepts || []
+  const toolsAndLanguages = data?.toolsAndLanguages || []
+  const weeklyPlan = data?.weeklyFocusPlan || []
+  const milestones = data?.milestones || []
 
-  const toolsAndLanguages = data?.toolsAndLanguages || [
-    "TypeScript (Strict Mode)",
-    "JavaScript (ES2023+)",
-    "Node.js & Express.js",
-    "React.js & Next.js 14",
-    "PostgreSQL & MongoDB",
-    "Git & GitHub Workflow",
-    "Tailwind CSS & shadcn/ui",
-  ]
-
-  const weeklyPlan = data?.weeklyFocusPlan || [
-    {
-      week: "Weeks 1–2",
-      focus: "Language Fundamentals & Asynchronous Concurrency",
-      outcome: "Master scope, closures, event loop, and pass 25 advanced asynchronous algorithm challenges.",
-    },
-    {
-      week: "Weeks 3–4",
-      focus: "Strict TypeScript & Type-Safe Architecture",
-      outcome: "Build clean, reusable TypeScript modules using generics, discriminated unions, and strict compiler configs.",
-    },
-    {
-      week: "Weeks 5–6",
-      focus: "RESTful Backend Architecture & Validation",
-      outcome: "Author a production-grade REST API with centralized error handling, Zod schema validation, and request logging.",
-    },
-    {
-      week: "Weeks 7–8",
-      focus: "Database Schema Modeling & Indexing",
-      outcome: "Design normalized SQL/NoSQL schemas with indexes, transactional operations, and automated seed migration scripts.",
-    },
-    {
-      week: "Weeks 9–10",
-      focus: "Component Architecture, State & Hooks",
-      outcome: "Develop responsive, accessible UI components consuming backend REST APIs with optimistic state updates.",
-    },
-    {
-      week: "Weeks 11–12",
-      focus: "Authentication, Cookies & Mini-Capstone",
-      outcome: "Deploy a full-stack auth-gated starter web application to Vercel/Render with automated CI/CD and secure HTTP-only cookies.",
-    },
-  ]
-
-  const milestones = data?.milestones || [
-    {
-      title: "Type-Safe REST API with Express, TypeScript & Zod",
-      description: "Develop a robust backend server with structured routing, environment variable validation, Zod request schemas, and comprehensive unit tests.",
-      whyImportant: "Clean server architecture and request validation prevent runtime crashes and protect data integrity in production.",
-      learningLinks: [
-        { title: "TypeScript Official Handbook", url: "https://www.typescriptlang.org/docs/handbook/intro.html", type: "documentation" },
-        { title: "Full Stack Open: Node.js & Express", url: "https://fullstackopen.com/en/part3", type: "course" },
-      ],
-    },
-    {
-      title: "Normalized Database Modeling & Migrations",
-      description: "Design and implement relational/document schemas with indexes, transactional operations, and automated seed scripts.",
-      whyImportant: "Database schema design choices dictate application performance and scalability as data volume grows.",
-      learningLinks: [
-        { title: "Use The Index, Luke! A Guide to Database Performance", url: "https://use-the-index-luke.com/", type: "tutorial" },
-        { title: "Prisma / Mongoose Data Modeling Guides", url: "https://www.prisma.io/docs/concepts/components/prisma-schema/data-model", type: "documentation" },
-      ],
-    },
-  ]
+  if (!data || (!coreConcepts.length && !weeklyPlan.length && !milestones.length)) {
+    return (
+      <div style={{ padding: 28, backgroundColor: "#faf8f5", border: "1px dashed #d6d3d1", borderRadius: 12, textAlign: "center", marginBottom: 24 }}>
+        <Sparkles size={24} style={{ color: "#d97706", margin: "0 auto 8px" }} />
+        <div style={{ fontSize: 14, fontWeight: 700, color: "#1c1917" }}>
+          No 3-Month Foundation Curriculum Generated Yet for {targetCareer}
+        </div>
+        <p style={{ fontSize: 12, color: "#78716c", marginTop: 4 }}>
+          Click &ldquo;Generate Gap Analysis &amp; Roadmap&rdquo; to synthesize a personalized 12-week curriculum from your uploaded resume.
+        </p>
+      </div>
+    )
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, marginBottom: 24 }}>
@@ -367,54 +313,22 @@ export function RemainingSkillsAndProjectsView({
   const [activeProjectIdx, setActiveProjectIdx] = useState<number>(0)
   const [activeDocTab, setActiveDocTab] = useState<string>("arch")
 
-  const remainingSkills = data?.remainingSkills || [
-    "Advanced State Management & Optimistic UI Updates (Zustand, React Query / TanStack)",
-    "Real-Time Event Streaming & WebSockets (Socket.io, Server-Sent Events, Redis Pub/Sub)",
-    "Distributed Caching & Invalidation Strategies (Redis LRU Cache, Read-Through, Write-Behind)",
-    "Asynchronous Background Job Queues (BullMQ / Celery, Dead-Letter Queues, Worker Threads)",
-    "Production Security Hardening (OWASP Top 10, CSP Headers, CSRF Tokens, Rate Limiting)",
-    "Container Orchestration & Microservices (Docker Compose, Multi-Stage Builds, Nginx Reverse Proxy)",
-    "Automated CI/CD Workflows & Cloud Deployment (GitHub Actions, Vercel, AWS ECS / Render)",
-  ]
+  const remainingSkills = data?.remainingSkills || []
+  const projects: SolidProject[] = data?.solidProjects || []
 
-  const projects: SolidProject[] = data?.solidProjects && data.solidProjects.length > 0
-    ? data.solidProjects
-    : [
-        {
-          title: "LifeFlow Real-Time Collaborative Decision & Workflow Engine",
-          tagline: "A production-grade, distributed web platform enabling multiple users to collaborate on interactive decision matrices, node graphs, and workflows in real time with optimistic UI updates.",
-          difficulty: "Production-Ready",
-          technologies: ["Next.js 14", "TypeScript", "Node.js", "Express", "Socket.io", "Redis", "PostgreSQL / MongoDB", "Tailwind CSS", "Docker"],
-          fullStackDocumentation: {
-            architectureOverview: "A modular full-stack web architecture with a Next.js frontend communicating via HTTP REST APIs for structured transactions and WebSockets for real-time multiplayer updates. Redis acts as a pub/sub message broker, allowing horizontal scaling across multiple Node.js server instances while synchronizing active canvas states.",
-            frontendSpec: "Built with Next.js 14 App Router and TypeScript. Features an interactive SVG/HTML5 canvas, Zustand for atomic state management, TanStack React Query for cached data fetching, and optimistic UI rendering for instantaneous user feedback.",
-            backendSpec: "Express.js REST & WebSocket microservices layer written in strict TypeScript. Features JWT authentication in HTTP-only secure cookies, Zod schema validation on all inputs, rate-limiting middleware, and centralized error logging with Winston.",
-            databaseSchema: "Relational or Document schema modeling:\n- Users (id, name, email, passwordHash, avatarUrl, createdAt)\n- Workspaces (id, ownerId, name, planType, settings)\n- DecisionCanvases (id, workspaceId, title, nodesJson, edgesJson, version, updatedAt)\n- Collaborators (id, canvasId, userId, role: 'viewer' | 'editor' | 'admin')\n- AuditLogs (id, canvasId, userId, action, timestamp)",
-            apiEndpoints: [
-              { method: "POST", path: "/api/v1/auth/login", description: "Authenticates user credentials and issues secure HTTP-only cookies" },
-              { method: "GET", path: "/api/v1/workspaces/:id/canvases", description: "Fetches user accessible canvases with collaborator permissions" },
-              { method: "POST", path: "/api/v1/canvases", description: "Creates a new decision canvas with initial node schema" },
-              { method: "PATCH", path: "/api/v1/canvases/:id/nodes", description: "Batch updates canvas nodes with optimistic concurrency lock verification" },
-              { method: "POST", path: "/api/v1/canvases/:id/invite", description: "Invites team collaborators with role-based access control (RBAC)" },
-              { method: "GET", path: "/api/v1/canvases/:id/export", description: "Generates high-resolution PDF or SVG document export" },
-            ],
-            deploymentAndDevOps: "Containerized using multi-stage Dockerfiles with lightweight Alpine Node bases. Orchestrated locally with Docker Compose (web, api, redis, db). Automated GitHub Actions pipeline runs ESLint, TypeScript check, unit test suites, and pushes to cloud hosting.",
-            stepByStepGuide: [
-              "Step 1: Initialize monorepo or dual-repo structure with TypeScript, ESLint, and Prettier configurations.",
-              "Step 2: Build Express API with Mongoose/Prisma models, JWT authentication, and Zod validation middleware.",
-              "Step 3: Integrate Socket.io server with Redis adapter for multi-instance distributed websocket broadcasting.",
-              "Step 4: Develop Next.js canvas UI with responsive drag-and-drop nodes, undo/redo history, and presence cursors.",
-              "Step 5: Implement Redis caching layer reducing database read queries on active workspaces by 80%.",
-              "Step 6: Write integration tests with Vitest/Supertest and deploy to production with automated CI/CD.",
-            ],
-            keyResumeBullets: [
-              "Architected a real-time collaborative workspace supporting 2,500+ concurrent active WebSocket connections with sub-40ms state synchronization.",
-              "Engineered Redis pub/sub broadcasting and memory caching layer, reducing primary database load by 78% during peak collaborative sessions.",
-              "Implemented strict input validation (Zod) and HTTP-only cookie JWT security, eliminating cross-site scripting (XSS) and CSRF attack surfaces.",
-            ],
-          },
-        },
-      ]
+  if (!data || (!remainingSkills.length && !projects.length)) {
+    return (
+      <div style={{ padding: 28, backgroundColor: "#faf8f5", border: "1px dashed #d6d3d1", borderRadius: 12, textAlign: "center", marginBottom: 24 }}>
+        <FolderGit2 size={24} style={{ color: "#2563eb", margin: "0 auto 8px" }} />
+        <div style={{ fontSize: 14, fontWeight: 700, color: "#1c1917" }}>
+          No 6-Month Capstone &amp; Skill Plan Generated Yet for {targetCareer}
+        </div>
+        <p style={{ fontSize: 12, color: "#78716c", marginTop: 4 }}>
+          Click &ldquo;Generate Gap Analysis &amp; Roadmap&rdquo; to generate tailored +6M skills and deliverables for your uploaded resume.
+        </p>
+      </div>
+    )
+  }
 
   const currentProject = projects[activeProjectIdx] || projects[0]
   const doc = currentProject.fullStackDocumentation
@@ -960,8 +874,19 @@ export const getInterviewQuestionsForCareer = (targetCareer: string): TechnicalQ
     ]
   }
 
-  // 2. Full-Stack Web Developer / Software Engineer (Default)
-  return [
+  // 2. Full-Stack Web Developer / Software Engineer (only when targetCareer is explicitly web/software engineering)
+  if (
+    lower.includes("software") ||
+    lower.includes("full stack") ||
+    lower.includes("full-stack") ||
+    lower.includes("frontend") ||
+    lower.includes("backend") ||
+    lower.includes("web dev") ||
+    lower.includes("javascript") ||
+    lower.includes("react") ||
+    lower.includes("node")
+  ) {
+    return [
     {
       category: "System Design & Scalability",
       question: "Design a high-throughput URL shortening service (like Bitly) handling 100 million new URLs per month and a 10:1 read-to-write ratio. How do you design the storage, key generation, and caching layers?",
@@ -1040,11 +965,46 @@ queueMicrotask(() => console.log(3));
       category: "Web Security & Authentication Architecture",
       question: "How do you securely implement JWT-based authentication in a modern single-page or SSR application to defend against both XSS and CSRF attacks?",
       idealAnswer: "Never store JWT access tokens in localStorage or sessionStorage because any Cross-Site Scripting (XSS) vulnerability can allow malicious scripts to read and exfiltrate the token. The industry-standard approach is a two-token system:\n1) Access Token: Short-lived (e.g. 15 minutes) containing minimal user claims, stored in application memory (React state) or in an HTTP-only, Secure, SameSite=Lax cookie.\n2) Refresh Token: Long-lived (e.g. 7 days), stored strictly in an HTTP-only, Secure, SameSite=Strict cookie with a restricted path (e.g. /api/auth/refresh).\nTo defend against CSRF on state-changing requests, we use SameSite cookies combined with custom CSRF token verification (Double Submit Cookie pattern) or Origin/Referer header validation on the server. Furthermore, we implement Refresh Token Rotation with automatic family invalidation: if a previously used refresh token is presented again, the server detects potential token theft and immediately revokes all sessions for that user.",
+        keyTalkingPoints: [
+          "Why localStorage is dangerous for tokens (vulnerable to XSS exfiltration)",
+          "Short-lived access token + long-lived HTTP-only SameSite refresh token",
+          "Refresh Token Rotation and automatic token family invalidation on reuse",
+          "Defense-in-depth: CSP (Content Security Policy) headers and Zod input sanitization",
+        ],
+      },
+    ]
+  }
+
+  // 3. Domain-agnostic role-focused questions for any non-software profession
+  return [
+    {
+      category: `${targetCareer} Core Execution`,
+      question: `Walk us through a high-impact ${targetCareer} initiative or case study you delivered. What constraints did you face and how did you measure success?`,
+      idealAnswer: `Use the STAR method (Situation, Task, Action, Result): clearly describe the problem context, the ${targetCareer} methodology you applied, the key trade-offs you navigated, and the measurable outcome achieved.`,
       keyTalkingPoints: [
-        "Why localStorage is dangerous for tokens (vulnerable to XSS exfiltration)",
-        "Short-lived access token + long-lived HTTP-only SameSite refresh token",
-        "Refresh Token Rotation and automatic token family invalidation on reuse",
-        "Defense-in-depth: CSP (Content Security Policy) headers and Zod input sanitization",
+        "Clear problem framing and measurable goal",
+        `Domain-authentic ${targetCareer} methodology`,
+        "Quantifiable outcome and lessons learned",
+      ],
+    },
+    {
+      category: "Prioritization & Risk Management",
+      question: `When competing deadlines or limited resources affect a ${targetCareer} deliverable, how do you prioritize without sacrificing quality?`,
+      idealAnswer: `Align with stakeholders on the highest-impact objectives, identify critical dependencies early, establish clear quality checkpoints, and communicate scope or timeline trade-offs proactively.`,
+      keyTalkingPoints: [
+        "Impact-based prioritization",
+        "Early risk and bottleneck detection",
+        "Transparent stakeholder alignment",
+      ],
+    },
+    {
+      category: "Stakeholder Communication",
+      question: `Describe a time you had to explain a complex ${targetCareer} recommendation or trade-off to non-specialist decision-makers.`,
+      idealAnswer: `Lead with the business or operational impact, support your recommendation with clear evidence, avoid unnecessary jargon, and propose a concrete next step with clear ownership.`,
+      keyTalkingPoints: [
+        "Outcome-first communication",
+        "Evidence-backed rationale",
+        "Actionable next steps",
       ],
     },
   ]

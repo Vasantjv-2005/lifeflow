@@ -10,6 +10,7 @@ import {
     refineResumeWithAI,
     analyzeResumeGapsWithAI,
     generateRoadmapWithAI,
+    generateHorizonGuidesWithAI,
     projectFutureResume,
 } from "./resumeAI.service";
 import {
@@ -290,24 +291,37 @@ export class ResumeTimeMachineService {
 
         const milestones = await ResumeMilestone.insertMany(milestoneDocsToInsert);
 
-        // 4. Generate 3, 6, and 12-Month Projections
+        // 4. Generate dynamic AI Horizon Guides + 3, 6, and 12-Month Projections
+        const aiHorizons = await generateHorizonGuidesWithAI(
+            resume.parsedContent,
+            analysisData,
+            input.targetCareer,
+            input.targetRoleLevel,
+            input.timelineMonths,
+            input.weeklyHoursAvailable,
+            roadmapData.milestones
+        );
+
         const month3Proj = projectFutureResume(
             resume.parsedContent,
             input.targetCareer,
             3,
-            roadmapData.milestones
+            roadmapData.milestones,
+            aiHorizons
         );
         const month6Proj = projectFutureResume(
             resume.parsedContent,
             input.targetCareer,
             6,
-            roadmapData.milestones
+            roadmapData.milestones,
+            aiHorizons
         );
         const month12Proj = projectFutureResume(
             resume.parsedContent,
             input.targetCareer,
             12,
-            roadmapData.milestones
+            roadmapData.milestones,
+            aiHorizons
         );
 
         // Clean up previous projections for this resume if any

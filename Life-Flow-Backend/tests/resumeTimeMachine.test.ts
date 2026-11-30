@@ -142,6 +142,26 @@ describe("Resume Time Machine — Gap Analysis & Roadmap Generation", () => {
         assert.ok(analysis.skillGaps.some((g) => g.skill.toLowerCase().includes("financial")));
     });
 
+    test("should generate 100% domain-aligned 4-phase roadmap, 12-week curriculum, and projections for any non-tech role", async () => {
+        const healthcareResume = {
+            ...baseResume,
+            skills: ["Patient Intake", "HIPAA Compliance", "EHR Scheduling", "Staff Coordination"],
+            technicalTools: ["Epic EHR", "Excel"],
+        };
+        const target = "Healthcare Operations Manager";
+        const analysis = await analyzeResumeGapsWithAI(healthcareResume, target, "mid", 6, 12);
+        const roadmap = await generateRoadmapWithAI(healthcareResume, analysis, target, 6, 12);
+        const proj3m = projectFutureResume(healthcareResume, target, 3, roadmap.milestones);
+        const proj6m = projectFutureResume(healthcareResume, target, 6, roadmap.milestones);
+        const proj12m = projectFutureResume(healthcareResume, target, 12, roadmap.milestones);
+
+        const serialized = JSON.stringify({ analysis, roadmap, proj3m, proj6m, proj12m });
+        assert.ok(!serialized.includes("${targetCareer}"), "Must never contain uninterpolated ${targetCareer}");
+        assert.ok(!/\b(Core Language|Data Structures|REST APIs|Postman|JWT|React\.js|Vue\.js|TypeScript)\b/i.test(serialized));
+        assert.strictEqual(proj3m.foundationsGuide?.weeklyFocusPlan.length, 6);
+        assert.ok(proj3m.projectedContent.skills.includes("Patient Intake"));
+    });
+
     test("should project +3, +6, and +12 month resumes strictly marking planned milestones as planned", () => {
         const sampleMilestones = [
             {

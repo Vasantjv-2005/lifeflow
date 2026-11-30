@@ -164,9 +164,20 @@ export function ResumeTimeMachine() {
     }
   }
 
+  const selectRequestIdRef = React.useRef<number>(0)
+
   const selectResume = async (resumeId: string) => {
+    const requestId = ++selectRequestIdRef.current
     try {
       setSelectedResumeId(resumeId)
+      // Strictly clear stale analysis, roadmap, milestones, projections, and snapshots before loading
+      setCurrentResume(null)
+      setEditableContent(null)
+      setAnalysis(null)
+      setRoadmap(null)
+      setMilestones([])
+      setProjections([])
+      setSnapshots([])
       setLoading(true)
 
       const [resDoc, analysisDoc, roadmapData, projectionsList, snapshotList] = await Promise.all([
@@ -176,6 +187,8 @@ export function ResumeTimeMachine() {
         getProjections(resumeId).catch(() => []),
         getResumeSnapshots(resumeId).catch(() => []),
       ])
+
+      if (selectRequestIdRef.current !== requestId) return
 
       setCurrentResume(resDoc)
       setEditableContent(resDoc.parsedContent)
@@ -191,15 +204,17 @@ export function ResumeTimeMachine() {
         setTimelineMonths(analysisDoc.timelineMonths)
         setWeeklyHours(analysisDoc.weeklyHoursAvailable)
         setCurrentExpLevel(analysisDoc.currentExperienceLevel)
-        // If analysis already exists, show analysis or roadmap
         setActiveTab("analysis")
       } else {
         setActiveTab("upload")
       }
     } catch (err: any) {
+      if (selectRequestIdRef.current !== requestId) return
       toast.error(err.response?.data?.message || "Failed to load resume details")
     } finally {
-      setLoading(false)
+      if (selectRequestIdRef.current === requestId) {
+        setLoading(false)
+      }
     }
   }
 
@@ -221,6 +236,12 @@ export function ResumeTimeMachine() {
 
     try {
       setLoading(true)
+      // Immediately clear previous resume's analysis & projections so no data leaks
+      setAnalysis(null)
+      setRoadmap(null)
+      setMilestones([])
+      setProjections([])
+      setSnapshots([])
       toast.loading("Analyzing and parsing resume signatures...", { id: "upload-toast" })
       const uploaded = await uploadResume(file)
       toast.success("Resume uploaded and parsed successfully!", { id: "upload-toast" })
@@ -242,6 +263,10 @@ export function ResumeTimeMachine() {
 
     try {
       setAnalyzing(true)
+      setAnalysis(null)
+      setRoadmap(null)
+      setMilestones([])
+      setProjections([])
       const payload: CareerTargetSetupPayload = {
         targetCareer,
         targetRoleLevel,

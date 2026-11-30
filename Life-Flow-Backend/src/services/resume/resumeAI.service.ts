@@ -77,8 +77,11 @@ const RESUME_SYSTEM_PROMPT =
     "You are LifeFlow Resume Intelligence. Analyze resumes and generate career-specific development plans. " +
     "CRITICAL TRUST RULE: Never fabricate a user's experience, education, certifications, projects, skills, or achievements. " +
     "Clearly distinguish existing information, user-reported information, planned activities, and future projections. " +
-    "STRICT DOMAIN ALIGNMENT RULE: Keep all Identified Skill Gaps, Experience Gaps, Recommended Capstones (portfolioRecommendations), and Recommended Credentials (certificationRecommendations) 100% tailored to the specific domain and seniority level of the user's Target Career Title. " +
-    "STRICTLY PROHIBIT suggesting software engineering, frontend web development (e.g., Vue.js, React, Angular), or cloud infrastructure certifications (e.g., AWS, Azure, GCP) unless the user's Target Career Title is explicitly a technical/engineering/cloud role. " +
+    "STRICT ANTI-HALLUCINATION & DOMAIN ISOLATION RULES: " +
+    "1) Judge ONLY based on the uploaded resume provided in context. Never assume the user is a software engineer unless their resume or target role explicitly states so. " +
+    "2) Never recommend skills or tools the candidate already demonstrates mastery of on their uploaded resume as a 'High Priority Gap'—acknowledge them under Existing Strengths / existingDemonstratedSkills and focus the roadmap on genuine next-level gaps. " +
+    "3) Every concept, tool, sprint deliverable, credential, and capstone MUST strictly match the real-world profession and seniority level of the Target Career Title. " +
+    "4) STRICTLY PROHIBIT suggesting software engineering, frontend web development (e.g., Vue.js, React, Angular), Git/GitHub, or cloud infrastructure certifications (e.g., AWS, Azure, GCP) unless the user's Target Career Title is explicitly a technical/engineering/cloud role. " +
     "When information is insufficient, state it as missing or unknown rather than inventing details. Return strictly valid JSON.";
 
 /**
@@ -382,7 +385,7 @@ export const generateRoadmapWithAI = async (
     rawText?: string
 ): Promise<AIRoadmapResult> => {
     const { apiUrl, apiKey, model } = getAIConfig();
-    const fallback = generateDomainRoadmapFallback(targetCareer, timelineMonths);
+    const fallback = generateDomainRoadmapFallback(targetCareer, timelineMonths, analysis);
 
     if (!apiUrl || !apiKey) return fallback;
 
@@ -404,29 +407,34 @@ export const generateRoadmapWithAI = async (
             body: JSON.stringify({
                 model,
                 temperature: 0.25,
+                max_tokens: 3500,
                 response_format: { type: "json_object" },
                 messages: [
                     { role: "system", content: RESUME_SYSTEM_PROMPT },
                     {
                         role: "user",
                         content: `Generate a personalized ${timelineMonths}-month development roadmap for target role "${targetCareer}" (${weeklyHours} hrs/week).
-Build directly upon their existing background so they do not start from scratch:
-- Current verified skills: ${resume.skills.join(", ")}
+Judge ONLY based on the uploaded resume provided in context. Never assume the user is a software engineer unless their resume or target role explicitly states so.
+Never recommend skills or tools the candidate already demonstrates mastery of on their uploaded resume as a High Priority Gap—acknowledge their existing strengths and focus milestones on genuine next-level gaps.
+Every phase, milestone, deliverable, tool, and resource MUST strictly match the real-world profession of "${targetCareer}".
+
+Candidate Context:
+- Current verified skills & tools: ${[...resume.skills, ...(resume.technicalTools || [])].join(", ") || "None listed"}
 - Prior Experience: ${experienceSummary}
-- Completed Projects: ${projectsSummary}
+- Completed Projects / Deliverables: ${projectsSummary}
 - Identified Gaps: ${analysis.skillGaps.map((g) => g.skill).join(", ")}
 - Recommended Capstones: ${analysis.portfolioRecommendations.join("; ")}
-- Recommended Certifications: ${analysis.certificationRecommendations.join("; ")}
+- Recommended Credentials: ${analysis.certificationRecommendations.join("; ")}
 
-Organize into 4 chronological phases:
-Phase 1: Foundations & Core Tools
-Phase 2: Applied Architecture & Production Systems
-Phase 3: Portfolio Capstones & Proof of Work
-Phase 4: ATS Optimization & Interview Readiness
+Organize into 4 chronological phases tailored specifically to "${targetCareer}":
+Phase 1: Foundations & Core Standards for ${targetCareer}
+Phase 2: Applied Practice & Core Workflows for ${targetCareer}
+Phase 3: Portfolio Capstones & Real-World Deliverables
+Phase 4: Industry Readiness, Credentials & Interview Mastery
 
 Return JSON with:
 - phases: Array<{ phaseNumber, title, description, durationWeeks, milestoneCount }>
-- milestones: Array<{ phaseNumber, phaseTitle, title, description, category ("technical"|"project"|"certification"|"portfolio"|"interview"), requiredSkills[], learningObjectives[], recommendedResources: Array<{ title, url, type, provider }>, practicalActivities[], expectedDeliverable, estimatedDurationWeeks, priority ("high"|"medium"|"low"), dependencies[], completionCriteria }>`,
+- milestones: Array<{ phaseNumber, phaseTitle, title, description, category ("technical"|"soft"|"project"|"certification"|"portfolio"|"interview"), requiredSkills[], learningObjectives[], recommendedResources: Array<{ title, url, type, provider }>, practicalActivities[], expectedDeliverable, estimatedDurationWeeks, priority ("high"|"medium"|"low"), dependencies[], completionCriteria }>`,
                     },
                 ],
             }),
@@ -496,6 +504,213 @@ Return JSON with:
     }
 };
 
+export interface AIHorizonGuidesResult {
+    foundationsGuide?: IFoundationsGuide;
+    remainingSkillsAndProjects?: IRemainingSkillsAndProjects;
+    interviewMastery?: IInterviewMastery;
+}
+
+/**
+ * Generates dynamic, resume-agnostic +3M, +6M, and +12M horizon guides via LLM
+ * strictly tailored to the user's uploaded resume and target career.
+ */
+export const generateHorizonGuidesWithAI = async (
+    currentResume: IParsedResumeContent,
+    analysis: AIResumeAnalysisResult,
+    targetCareer: string,
+    targetRoleLevel: string,
+    timelineMonths: number,
+    weeklyHours: number,
+    milestones: AIRoadmapMilestoneInput[]
+): Promise<AIHorizonGuidesResult> => {
+    const { apiUrl, apiKey, model } = getAIConfig();
+    const fallback3M = generateFoundationsGuide(targetCareer, currentResume, milestones);
+    const fallback6M = generateRemainingSkillsAndProjects(targetCareer, currentResume, milestones);
+    const fallback12M = generateInterviewMastery(targetCareer, currentResume, milestones);
+
+    if (!apiUrl || !apiKey) {
+        return {
+            foundationsGuide: fallback3M,
+            remainingSkillsAndProjects: fallback6M,
+            interviewMastery: fallback12M,
+        };
+    }
+
+    const masteredToolsAndSkills = Array.from(
+        new Set([...(currentResume.skills || []), ...(currentResume.technicalTools || [])])
+    );
+
+    try {
+        const response = await fetch(apiUrl, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                model,
+                temperature: 0.25,
+                max_tokens: 4096,
+                response_format: { type: "json_object" },
+                messages: [
+                    { role: "system", content: RESUME_SYSTEM_PROMPT },
+                    {
+                        role: "user",
+                        content: `Generate 3 horizon guides (+3M Foundations, +6M Remaining Skills & Projects, +12M Interview Mastery) for target career "${targetCareer}" (${targetRoleLevel} level, ${timelineMonths}M horizon, ${weeklyHours} hrs/week).
+
+STRICT RULES:
+- Judge ONLY based on the uploaded resume provided below. Never assume the user is a software engineer unless their resume or target role explicitly states so.
+- Every concept, tool, sprint deliverable, project/case-study, and interview question MUST strictly match the real-world profession of "${targetCareer}".
+- In essentialTooling / toolsAndLanguages, list real software, equipment, frameworks, or standards used in "${targetCareer}" and EXCLUDE tools the candidate already mastered (${masteredToolsAndSkills.join(", ") || "none"}).
+
+Candidate's Verified Skills & Tools: ${masteredToolsAndSkills.join(", ") || "None listed"}
+Identified Skill Gaps: ${analysis.skillGaps.map((g) => g.skill).join(", ")}
+Recommended Capstones: ${analysis.portfolioRecommendations.join("; ")}
+Roadmap Milestones: ${milestones.map((m) => `${m.title}: ${m.expectedDeliverable}`).join("; ")}
+
+Return strictly valid JSON with:
+{
+  "foundationsGuide": {
+    "coreConcepts": ["7 foundational concepts (01-07) specific to ${targetCareer}"],
+    "toolsAndLanguages": ["6-7 real tools/software/standards for ${targetCareer} NOT already mastered"],
+    "weeklyFocusPlan": [
+      { "week": "Weeks 1–2", "focus": "...", "outcome": "..." },
+      { "week": "Weeks 3–4", "focus": "...", "outcome": "..." },
+      { "week": "Weeks 5–6", "focus": "...", "outcome": "..." },
+      { "week": "Weeks 7–8", "focus": "...", "outcome": "..." },
+      { "week": "Weeks 9–10", "focus": "...", "outcome": "..." },
+      { "week": "Weeks 11–12", "focus": "...", "outcome": "..." }
+    ],
+    "milestones": [
+      { "title": "...", "description": "...", "whyImportant": "...", "learningLinks": [{ "title": "...", "url": "https://...", "type": "course"|"documentation"|"tutorial"|"book" }] }
+    ]
+  },
+  "remainingSkillsAndProjects": {
+    "remainingSkills": ["5-7 next-level competencies for ${targetCareer}"],
+    "solidProjects": [
+      {
+        "title": "...",
+        "tagline": "...",
+        "difficulty": "Production-Ready",
+        "technologies": ["tools/methods authentic to ${targetCareer}"],
+        "fullStackDocumentation": {
+          "architectureOverview": "Domain workflow & structure overview",
+          "frontendSpec": "Client/deliverable presentation spec",
+          "backendSpec": "Operational process/execution spec",
+          "databaseSchema": "Data/metrics/records tracking structure",
+          "apiEndpoints": [{ "method": "STEP", "path": "Phase 1", "description": "..." }],
+          "deploymentAndDevOps": "Delivery, QA & rollout checklist",
+          "stepByStepGuide": ["Step 1: ...", "Step 2: ...", "Step 3: ...", "Step 4: ..."],
+          "keyResumeBullets": ["Quantified STAR resume bullet 1", "Quantified STAR resume bullet 2"]
+        }
+      }
+    ]
+  },
+  "interviewMastery": {
+    "targetRoleOverview": "2-3 sentence overview of what hiring managers evaluate for ${targetRoleLevel} ${targetCareer}",
+    "technicalQuestions": [
+      {
+        "category": "Domain Category",
+        "question": "Realistic interview question for ${targetCareer}",
+        "idealAnswer": "Detailed model answer",
+        "keyTalkingPoints": ["Point 1", "Point 2", "Point 3"]
+      }
+    ],
+    "takeHomeChallenges": [
+      { "title": "...", "prompt": "...", "evaluationCriteria": ["...", "..."] }
+    ],
+    "interviewCheatSheet": ["5-6 readiness checks"]
+  }
+}`,
+                    },
+                ],
+            }),
+            signal: AbortSignal.timeout(30_000),
+        });
+
+        if (!response.ok) {
+            return {
+                foundationsGuide: fallback3M,
+                remainingSkillsAndProjects: fallback6M,
+                interviewMastery: fallback12M,
+            };
+        }
+
+        const data = (await response.json()) as any;
+        const rawContent = data.choices?.[0]?.message?.content;
+        if (!rawContent) {
+            return {
+                foundationsGuide: fallback3M,
+                remainingSkillsAndProjects: fallback6M,
+                interviewMastery: fallback12M,
+            };
+        }
+
+        const cleanJson = String(rawContent)
+            .trim()
+            .replace(/```(?:json)?\s*/gi, "")
+            .replace(/```/g, "")
+            .trim();
+        const parsed = JSON.parse(cleanJson);
+
+        const fg = parsed.foundationsGuide;
+        const foundationsGuide: IFoundationsGuide =
+            fg && Array.isArray(fg.coreConcepts) && fg.coreConcepts.length > 0
+                ? {
+                      coreConcepts: fg.coreConcepts.map(String),
+                      toolsAndLanguages: Array.isArray(fg.toolsAndLanguages)
+                          ? fg.toolsAndLanguages.map(String)
+                          : fallback3M.toolsAndLanguages,
+                      weeklyFocusPlan:
+                          Array.isArray(fg.weeklyFocusPlan) && fg.weeklyFocusPlan.length > 0
+                              ? fg.weeklyFocusPlan
+                              : fallback3M.weeklyFocusPlan,
+                      milestones:
+                          Array.isArray(fg.milestones) && fg.milestones.length > 0
+                              ? fg.milestones
+                              : fallback3M.milestones,
+                  }
+                : fallback3M;
+
+        const rsq = parsed.remainingSkillsAndProjects;
+        const remainingSkillsAndProjects: IRemainingSkillsAndProjects =
+            rsq && Array.isArray(rsq.remainingSkills) && rsq.remainingSkills.length > 0
+                ? {
+                      remainingSkills: rsq.remainingSkills.map(String),
+                      solidProjects:
+                          Array.isArray(rsq.solidProjects) && rsq.solidProjects.length > 0
+                              ? rsq.solidProjects
+                              : fallback6M.solidProjects,
+                  }
+                : fallback6M;
+
+        const im = parsed.interviewMastery;
+        const interviewMastery: IInterviewMastery =
+            im && Array.isArray(im.technicalQuestions) && im.technicalQuestions.length > 0
+                ? {
+                      targetRoleOverview: String(im.targetRoleOverview || fallback12M.targetRoleOverview),
+                      technicalQuestions: im.technicalQuestions,
+                      takeHomeChallenges:
+                          Array.isArray(im.takeHomeChallenges) && im.takeHomeChallenges.length > 0
+                              ? im.takeHomeChallenges
+                              : fallback12M.takeHomeChallenges,
+                      interviewCheatSheet:
+                          Array.isArray(im.interviewCheatSheet) && im.interviewCheatSheet.length > 0
+                              ? im.interviewCheatSheet.map(String)
+                              : fallback12M.interviewCheatSheet,
+                  }
+                : fallback12M;
+
+        return { foundationsGuide, remainingSkillsAndProjects, interviewMastery };
+    } catch {
+        return {
+            foundationsGuide: fallback3M,
+            remainingSkillsAndProjects: fallback6M,
+            interviewMastery: fallback12M,
+        };
+    }
+};
+
 /**
  * Builds projected future resume (3m, 6m, 12m) by combining current verified data
  * with planned roadmap deliverables and tagging them strictly as planned.
@@ -504,7 +719,8 @@ export const projectFutureResume = (
     currentResume: IParsedResumeContent,
     targetCareer: string,
     timelineMonths: number,
-    milestones: AIRoadmapMilestoneInput[]
+    milestones: AIRoadmapMilestoneInput[],
+    aiHorizons?: AIHorizonGuidesResult
 ): AIProjectionResult => {
     const plannedAchievements: IProjectedAchievement[] = [];
 
@@ -582,9 +798,12 @@ export const projectFutureResume = (
     const projectedSkills = Array.from(new Set([...currentResume.skills, ...Array.from(plannedSkills)]));
     const projectedTools = Array.from(new Set([...currentResume.technicalTools, ...Array.from(plannedSkills).filter((s) => s.length < 15)]));
 
+    const verifiedSkillsSummary = currentResume.skills.slice(0, 3).join(", ") || "existing domain experience";
+    const plannedSkillsSummary = Array.from(plannedSkills).slice(0, 3).join(", ") || targetCareer;
+
     const projectedContent: IParsedResumeContent = {
         personalInfo: { ...currentResume.personalInfo },
-        summary: `Targeted ${targetCareer} with solid background in ${currentResume.skills.slice(0, 3).join(", ")}. Projected with planned proficiency in ${Array.from(plannedSkills).slice(0, 3).join(", ")} and completed production capstones. (Projected +${timelineMonths} Months Profile).`,
+        summary: `Targeted ${targetCareer} building on verified background in ${verifiedSkillsSummary}. Projected with planned proficiency in ${plannedSkillsSummary} and completed ${targetCareer} deliverables. (Projected +${timelineMonths} Months Profile).`,
         education: [...currentResume.education],
         experience: [...currentResume.experience],
         skills: projectedSkills,
@@ -600,11 +819,17 @@ export const projectFutureResume = (
     let interviewMastery: IInterviewMastery | undefined;
 
     if (timelineMonths === 3) {
-        foundationsGuide = generateFoundationsGuide(targetCareer, currentResume, milestones);
+        foundationsGuide =
+            aiHorizons?.foundationsGuide ||
+            generateFoundationsGuide(targetCareer, currentResume, milestones);
     } else if (timelineMonths === 6) {
-        remainingSkillsAndProjects = generateRemainingSkillsAndProjects(targetCareer, currentResume, milestones);
+        remainingSkillsAndProjects =
+            aiHorizons?.remainingSkillsAndProjects ||
+            generateRemainingSkillsAndProjects(targetCareer, currentResume, milestones);
     } else if (timelineMonths === 12) {
-        interviewMastery = generateInterviewMastery(targetCareer, currentResume, milestones);
+        interviewMastery =
+            aiHorizons?.interviewMastery ||
+            generateInterviewMastery(targetCareer, currentResume, milestones);
     }
 
     return {
@@ -735,288 +960,185 @@ export const generateDomainAnalysisFallback = (
 
 export const generateDomainRoadmapFallback = (
     targetCareer: string,
-    timelineMonths: number
+    timelineMonths: number,
+    analysis?: AIResumeAnalysisResult
 ): AIRoadmapResult => {
-    const lower = targetCareer.toLowerCase();
-    const weeksPerPhase = Math.max(2, Math.round((timelineMonths * 4.3) / 4));
+    const totalWeeks = timelineMonths * 4;
+    const weeksPerPhase = Math.max(2, Math.floor(totalWeeks / 4));
+    const gaps = analysis?.skillGaps?.map((g) => g.skill) || [];
+    const gap1 = gaps[0] || `${targetCareer} Core Methodology`;
+    const gap2 = gaps[1] || `${targetCareer} Applied Tools & Standards`;
+    const gap3 = gaps[2] || `${targetCareer} Quality & Reporting`;
+    const gap4 = gaps[3] || `${targetCareer} Stakeholder Communication`;
+    const capstone1 =
+        analysis?.portfolioRecommendations?.[0] ||
+        `End-to-end ${targetCareer} Case Study & Deliverable 1`;
+    const capstone2 =
+        analysis?.portfolioRecommendations?.[1] ||
+        `Applied ${targetCareer} Portfolio Project & Impact Audit 2`;
+    const targetCert =
+        analysis?.certificationRecommendations?.[0] ||
+        `${targetCareer} Recognized Professional Credential`;
 
-    if (lower.includes("cloud") || lower.includes("devops")) {
-        return {
-            phases: [
-                { phaseNumber: 1, title: "Phase 1: Linux Kernel, Shell & Cloud Foundations", description: "Master Linux system administration, Bash automation, TCP/IP, and AWS core compute.", durationWeeks: weeksPerPhase, milestoneCount: 2 },
-                { phaseNumber: 2, title: "Phase 2: Docker Containers & Kubernetes Orchestration", description: "Multi-stage Docker builds, image security, K8s Pods, Deployments, and Helm charts.", durationWeeks: weeksPerPhase, milestoneCount: 2 },
-                { phaseNumber: 3, title: "Phase 3: Infrastructure as Code & GitOps Capstone", description: "Automated Terraform VPC/EKS provisioning, GitHub Actions CI/CD pipelines, and ArgoCD.", durationWeeks: weeksPerPhase, milestoneCount: 2 },
-                { phaseNumber: 4, title: "Phase 4: Telemetry, Certifications & Interview Prep", description: "Prometheus & Grafana observability, AWS Solutions Architect prep, and system troubleshooting.", durationWeeks: weeksPerPhase, milestoneCount: 2 },
-            ],
-            milestones: [
-                {
-                    phaseNumber: 1,
-                    phaseTitle: "Phase 1: Linux Kernel, Shell & Cloud Foundations",
-                    title: "Linux Server Administration & Bash Automation",
-                    description: "Configure secure Ubuntu/RHEL servers, systemd services, SSH key pairs, and automate backup pipelines with Bash scripts.",
-                    category: "technical",
-                    requiredSkills: ["Linux", "Bash", "SSH", "Networking"],
-                    learningObjectives: ["Manage user permissions and systemd services", "Write automated bash cron tasks"],
-                    recommendedResources: [{ title: "Linux Foundation LFS101x", url: "https://www.edx.org/learn/linux/the-linux-foundation-introduction-to-linux", type: "course", provider: "Linux Foundation" }],
-                    practicalActivities: ["Set up a local Linux VM and write a system health monitor script"],
-                    expectedDeliverable: "Automated bash system health check and alerting script on GitHub",
-                    estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                    priority: "high",
-                    dependencies: [],
-                    completionCriteria: "Script monitors CPU, memory, and disk space with verified exit codes.",
-                },
-                {
-                    phaseNumber: 1,
-                    phaseTitle: "Phase 1: Linux Kernel, Shell & Cloud Foundations",
-                    title: "AWS Core Architecture & IAM Security",
-                    description: "Provision EC2 instances, S3 storage buckets, VPC subnets, and configure least-privilege IAM policies.",
-                    category: "technical",
-                    requiredSkills: ["AWS EC2", "AWS S3", "IAM", "VPC"],
-                    learningObjectives: ["Architect a secure multi-tier VPC network with public and private subnets"],
-                    recommendedResources: [{ title: "AWS Skill Builder Solutions Architect", url: "https://explore.skillbuilder.aws/", type: "course", provider: "AWS Official" }],
-                    practicalActivities: ["Deploy a hardened Nginx web server inside an isolated private subnet behind an ALB"],
-                    expectedDeliverable: "VPC architecture diagram and running EC2 cluster with strict IAM roles",
-                    estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                    priority: "high",
-                    dependencies: ["Linux Server Administration & Bash Automation"],
-                    completionCriteria: "Secure web server reachable only through load balancer with zero direct public SSH exposure.",
-                },
-                {
-                    phaseNumber: 2,
-                    phaseTitle: "Phase 2: Docker Containers & Kubernetes Orchestration",
-                    title: "Multi-Stage Docker Packaging & Microservice Hardening",
-                    description: "Containerize web applications with multi-stage Dockerfiles, non-root users, and minimal Alpine/distroless base images.",
-                    category: "technical",
-                    requiredSkills: ["Docker", "Docker Compose", "Container Security"],
-                    learningObjectives: ["Reduce container image size by >60% using multi-stage builds"],
-                    recommendedResources: [{ title: "Docker & Kubernetes Full Course", url: "https://www.freecodecamp.org/news/kubernetes-course/", type: "course", provider: "freeCodeCamp" }],
-                    practicalActivities: ["Build and benchmark a 3-tier microservice stack with Docker Compose"],
-                    expectedDeliverable: "Docker Compose multi-tier repository with automated vulnerability scanning",
-                    estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                    priority: "high",
-                    dependencies: ["AWS Core Architecture & IAM Security"],
-                    completionCriteria: "Trivy vulnerability scan passes with zero critical CVEs.",
-                },
-                {
-                    phaseNumber: 2,
-                    phaseTitle: "Phase 2: Docker Containers & Kubernetes Orchestration",
-                    title: "Kubernetes Cluster Deployment & Helm Packaging",
-                    description: "Deploy microservices onto Kubernetes with Deployments, Services, ConfigMaps, Secrets, Ingress, and Helm charts.",
-                    category: "project",
-                    requiredSkills: ["Kubernetes", "Helm", "kubectl", "Ingress"],
-                    learningObjectives: ["Implement zero-downtime rolling updates and liveness/readiness probes"],
-                    recommendedResources: [{ title: "Kubernetes Official Docs & Interactive Tutorials", url: "https://kubernetes.io/docs/tutorials/", type: "documentation", provider: "CNCF" }],
-                    practicalActivities: ["Package a full web application into a reusable Helm chart and simulate pod failure recovery"],
-                    expectedDeliverable: "Tested Helm chart repository with ingress TLS termination",
-                    estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                    priority: "high",
-                    dependencies: ["Multi-Stage Docker Packaging & Microservice Hardening"],
-                    completionCriteria: "Application sustains traffic during automated rolling restart with 100% uptime.",
-                },
-                {
-                    phaseNumber: 3,
-                    phaseTitle: "Phase 3: Infrastructure as Code & GitOps Capstone",
-                    title: "Terraform Modular Cloud Infrastructure (AWS / EKS)",
-                    description: "Define complete cloud environments as code using reusable Terraform modules with remote state locking.",
-                    category: "project",
-                    requiredSkills: ["Terraform", "AWS EKS", "Remote State (S3 + DynamoDB)"],
-                    learningObjectives: ["Provision production VPC, security groups, and EKS managed node groups declaratively"],
-                    recommendedResources: [{ title: "HashiCorp Terraform Associate Tutorials", url: "https://developer.hashicorp.com/terraform/tutorials", type: "tutorial", provider: "HashiCorp" }],
-                    practicalActivities: ["Deploy Terraform modules creating VPC, RDS PostgreSQL, and EKS cluster"],
-                    expectedDeliverable: "Open-source GitHub repository with clean Terraform modules and architecture diagram",
-                    estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                    priority: "high",
-                    dependencies: ["Kubernetes Cluster Deployment & Helm Packaging"],
-                    completionCriteria: "terraform plan executes with clean idempotency and zero manual AWS console steps.",
-                },
-                {
-                    phaseNumber: 3,
-                    phaseTitle: "Phase 3: Infrastructure as Code & GitOps Capstone",
-                    title: "End-to-End CI/CD GitOps Pipeline (GitHub Actions & ArgoCD)",
-                    description: "Build an automated continuous delivery pipeline that tests code, builds images, and triggers GitOps synchronization.",
-                    category: "portfolio",
-                    requiredSkills: ["GitHub Actions", "ArgoCD", "GitOps", "Docker Registry"],
-                    learningObjectives: ["Achieve automated commit-to-production deployment in under 5 minutes"],
-                    recommendedResources: [{ title: "GitOps with ArgoCD Course", url: "https://www.cncf.io/training/", type: "lab", provider: "CNCF" }],
-                    practicalActivities: ["Trigger automated test and build on push, with ArgoCD auto-syncing changes to Kubernetes"],
-                    expectedDeliverable: "Live running portfolio capstone demonstrating end-to-end GitOps deployment",
-                    estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                    priority: "high",
-                    dependencies: ["Terraform Modular Cloud Infrastructure (AWS / EKS)"],
-                    completionCriteria: "Git commit updates image tag in manifests and triggers zero-downtime deployment verified via ArgoCD dashboard.",
-                },
-                {
-                    phaseNumber: 4,
-                    phaseTitle: "Phase 4: Telemetry, Certifications & Interview Prep",
-                    title: "Observability Telemetry Stack (Prometheus & Grafana)",
-                    description: "Instrument infrastructure with Prometheus metrics scraping, custom Grafana dashboards, and Alertmanager notification rules.",
-                    category: "technical",
-                    requiredSkills: ["Prometheus", "Grafana", "Alertmanager", "Metrics"],
-                    learningObjectives: ["Monitor latency, error rates, CPU/memory saturation, and node health"],
-                    recommendedResources: [{ title: "Prometheus Monitoring Guide", url: "https://prometheus.io/docs/introduction/overview/", type: "documentation", provider: "Prometheus.io" }],
-                    practicalActivities: ["Set up a Grafana dashboard visualizing request rates, p99 latency, and cluster pod utilization"],
-                    expectedDeliverable: "Configured Grafana dashboard JSON export and documented alerting runbook",
-                    estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                    priority: "medium",
-                    dependencies: ["End-to-End CI/CD GitOps Pipeline (GitHub Actions & ArgoCD)"],
-                    completionCriteria: "Dashboard reflects synthetic load test spikes and triggers alerts on error rates exceeding 2%.",
-                },
-                {
-                    phaseNumber: 4,
-                    phaseTitle: "Phase 4: Telemetry, Certifications & Interview Prep",
-                    title: "AWS Solutions Architect / CKA Certification & Mock Scenarios",
-                    description: "Complete certification practice exams and master cloud troubleshooting questions: CrashLoopBackOff, DNS failure, and disaster recovery.",
-                    category: "interview",
-                    requiredSkills: ["Troubleshooting", "System Architecture", "Interview Cracking"],
-                    learningObjectives: ["Master STAR technical interview communication for cloud infrastructure roles"],
-                    recommendedResources: [{ title: "AWS Solutions Architect Practice Exams", url: "https://explore.skillbuilder.aws/", type: "course", provider: "AWS" }],
-                    practicalActivities: ["Conduct 3 mock technical interviews diagnosing live infrastructure breakdown scenarios"],
-                    expectedDeliverable: "ATS-optimized single-column resume with verified capstone links and certification voucher confirmation",
-                    estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                    priority: "high",
-                    dependencies: ["Observability Telemetry Stack (Prometheus & Grafana)"],
-                    completionCriteria: "Pass full-length practice exam with >80% score and complete 5 scenario walk-throughs.",
-                },
-            ],
-        };
-    }
-
-    // Default Full-Stack / Software Engineering Roadmap
     return {
         phases: [
-            { phaseNumber: 1, title: "Phase 1: Foundations & Core Architecture", description: "Master core programming language, algorithms, data structures, and clean coding principles.", durationWeeks: weeksPerPhase, milestoneCount: 2 },
-            { phaseNumber: 2, title: "Phase 2: Backend REST APIs & Database Design", description: "Design relational/NoSQL schemas, implement secure authentication, and build robust CRUD APIs.", durationWeeks: weeksPerPhase, milestoneCount: 2 },
-            { phaseNumber: 3, title: "Phase 3: Production Capstone Projects & Deployment", description: "Build 2 full-stack deployed applications with modern frameworks and CI/CD pipelines.", durationWeeks: weeksPerPhase, milestoneCount: 2 },
-            { phaseNumber: 4, title: "Phase 4: ATS Resume Optimization & Interview Mastery", description: "Format ATS resume, publish case studies, and crack technical coding and system design interviews.", durationWeeks: weeksPerPhase, milestoneCount: 2 },
+            {
+                phaseNumber: 1,
+                title: `Phase 1: Foundations & Core Standards for ${targetCareer}`,
+                description: `Build a solid foundation in ${gap1} and ${gap2} tailored to ${targetCareer}.`,
+                durationWeeks: weeksPerPhase,
+                milestoneCount: 2,
+            },
+            {
+                phaseNumber: 2,
+                title: `Phase 2: Applied ${targetCareer} Workflows`,
+                description: `Apply ${gap3} and ${gap4} to realistic ${targetCareer} scenarios.`,
+                durationWeeks: weeksPerPhase,
+                milestoneCount: 2,
+            },
+            {
+                phaseNumber: 3,
+                title: `Phase 3: Portfolio Capstones & Proof of Work`,
+                description: `Complete verifiable ${targetCareer} capstones demonstrating measurable outcomes.`,
+                durationWeeks: weeksPerPhase,
+                milestoneCount: 2,
+            },
+            {
+                phaseNumber: 4,
+                title: `Phase 4: Credentials & ${targetCareer} Interview Mastery`,
+                description: `Prepare for ${targetCert}, optimize your resume, and practice role-specific interviews.`,
+                durationWeeks: weeksPerPhase,
+                milestoneCount: 2,
+            },
         ],
         milestones: [
             {
                 phaseNumber: 1,
-                phaseTitle: "Phase 1: Foundations & Core Architecture",
-                title: "Advanced Core Language Concepts & Data Structures",
-                description: "Master OOP principles, memory management, asynchronous concurrency, and solve 40+ medium coding challenges.",
+                phaseTitle: `Phase 1: Foundations & Core Standards for ${targetCareer}`,
+                title: `Master ${gap1}`,
+                description: `Develop foundational fluency in ${gap1} and industry standards expected of a ${targetCareer}.`,
                 category: "technical",
-                requiredSkills: ["Core Language", "Data Structures", "Algorithms", "Git"],
-                learningObjectives: ["Implement custom data structures and analyze time/space complexity"],
-                recommendedResources: [{ title: "Data Structures & Algorithms Course", url: "https://www.freecodecamp.org/", type: "course", provider: "freeCodeCamp" }],
-                practicalActivities: ["Solve and document 40 LeetCode Easy/Medium problems with clean unit tests"],
-                expectedDeliverable: "GitHub repository containing tested algorithm implementations and complexity notes",
+                requiredSkills: [gap1],
+                learningObjectives: [`Explain and apply ${gap1} in day-to-day ${targetCareer} workflows`],
+                recommendedResources: [],
+                practicalActivities: [`Complete structured exercises and notes covering ${gap1}`],
+                expectedDeliverable: `Completed study summary and applied workbook for ${gap1}`,
                 estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
                 priority: "high",
                 dependencies: [],
-                completionCriteria: "All 40 problem solutions pass automated test suites with documented O(N) complexity.",
+                completionCriteria: `Demonstrate accurate application of ${gap1} on a sample ${targetCareer} brief.`,
             },
             {
                 phaseNumber: 1,
-                phaseTitle: "Phase 1: Foundations & Core Architecture",
-                title: "Git Workflow & Clean Architecture Fundamentals",
-                description: "Implement Git branching strategies, semantic versioning, and SOLID object-oriented architecture patterns.",
+                phaseTitle: `Phase 1: Foundations & Core Standards for ${targetCareer}`,
+                title: `Hands-On Proficiency in ${gap2}`,
+                description: `Practice using ${gap2} on realistic ${targetCareer} tasks.`,
                 category: "technical",
-                requiredSkills: ["Git", "GitHub", "SOLID Principles", "Design Patterns"],
-                learningObjectives: ["Structure modular applications separating presentation, business, and data access layers"],
-                recommendedResources: [{ title: "Refactoring & Design Patterns Guide", url: "https://refactoring.guru/", type: "documentation", provider: "RefactoringGuru" }],
-                practicalActivities: ["Refactor a monolithic script into a clean layered architecture with dependency injection"],
-                expectedDeliverable: "Clean architecture template repository with documented design patterns",
+                requiredSkills: [gap2],
+                learningObjectives: [`Operate ${gap2} confidently for core ${targetCareer} deliverables`],
+                recommendedResources: [],
+                practicalActivities: [`Execute a guided practical assignment using ${gap2}`],
+                expectedDeliverable: `Verified work sample produced with ${gap2}`,
                 estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
                 priority: "high",
-                dependencies: ["Advanced Core Language Concepts & Data Structures"],
-                completionCriteria: "Code exhibits low coupling, high cohesion, and 90%+ unit test coverage.",
+                dependencies: [`Master ${gap1}`],
+                completionCriteria: `Deliverable meets ${targetCareer} quality benchmarks.`,
             },
             {
                 phaseNumber: 2,
-                phaseTitle: "Phase 2: Backend REST APIs & Database Design",
-                title: "Database Modeling, Indexing & Query Optimization",
-                description: "Design normalized database schemas, write complex queries, manage migrations, and configure indexing.",
+                phaseTitle: `Phase 2: Applied ${targetCareer} Workflows`,
+                title: `Applied ${gap3} Execution`,
+                description: `Integrate ${gap3} into end-to-end ${targetCareer} workflows and evaluate measurable quality.`,
                 category: "technical",
-                requiredSkills: ["SQL / NoSQL", "Indexing", "Transactions", "Migrations"],
-                learningObjectives: ["Optimize slow queries from full table scans to index scans (B-Tree)"],
-                recommendedResources: [{ title: "Use The Index, Luke (SQL Indexing Guide)", url: "https://use-the-index-luke.com/", type: "tutorial", provider: "Markus Winand" }],
-                practicalActivities: ["Design an e-commerce schema handling 100k records and benchmark indexed query latency"],
-                expectedDeliverable: "Schema migration scripts and query performance benchmark report",
+                requiredSkills: [gap3],
+                learningObjectives: [`Diagnose bottlenecks and improve outcomes using ${gap3}`],
+                recommendedResources: [],
+                practicalActivities: [`Run a full ${targetCareer} audit or simulation applying ${gap3}`],
+                expectedDeliverable: `Documented ${gap3} evaluation report`,
                 estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
                 priority: "high",
-                dependencies: ["Git Workflow & Clean Architecture Fundamentals"],
-                completionCriteria: "Benchmark proves >75% reduction in query execution time using compound indexes.",
+                dependencies: [`Hands-On Proficiency in ${gap2}`],
+                completionCriteria: `Report documents clear before/after improvements.`,
             },
             {
                 phaseNumber: 2,
-                phaseTitle: "Phase 2: Backend REST APIs & Database Design",
-                title: "Production REST API with Authentication & Security",
-                description: "Build robust RESTful microservices with JWT/OAuth authentication, role-based access control, and rate limiting.",
+                phaseTitle: `Phase 2: Applied ${targetCareer} Workflows`,
+                title: `Cross-Functional ${gap4} Practice`,
+                description: `Strengthen ${gap4} to collaborate effectively with stakeholders as a ${targetCareer}.`,
+                category: "soft",
+                requiredSkills: [gap4],
+                learningObjectives: [`Present ${targetCareer} findings clearly to stakeholders`],
+                recommendedResources: [],
+                practicalActivities: [`Draft an executive brief or presentation for a ${targetCareer} initiative`],
+                expectedDeliverable: `Executive summary & stakeholder deck`,
+                estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
+                priority: "medium",
+                dependencies: [`Applied ${gap3} Execution`],
+                completionCriteria: `Presentation clearly communicates problem, methodology, and measurable impact.`,
+            },
+            {
+                phaseNumber: 3,
+                phaseTitle: `Phase 3: Portfolio Capstones & Proof of Work`,
+                title: `Capstone 1: ${capstone1.slice(0, 75)}`,
+                description: capstone1,
+                category: "portfolio",
+                requiredSkills: [gap1, gap2].filter(Boolean),
+                learningObjectives: [`Produce a flagship ${targetCareer} portfolio piece from scratch`],
+                recommendedResources: [],
+                practicalActivities: [`Execute and document ${capstone1}`],
+                expectedDeliverable: `Published ${targetCareer} case study / portfolio deliverable`,
+                estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
+                priority: "high",
+                dependencies: [`Cross-Functional ${gap4} Practice`],
+                completionCriteria: `Portfolio deliverable is documented with clear scope, process, and results.`,
+            },
+            {
+                phaseNumber: 3,
+                phaseTitle: `Phase 3: Portfolio Capstones & Proof of Work`,
+                title: `Capstone 2: ${capstone2.slice(0, 75)}`,
+                description: capstone2,
                 category: "project",
-                requiredSkills: ["REST APIs", "JWT", "Security (CORS, Rate Limiting)", "Postman"],
-                learningObjectives: ["Protect APIs against OWASP vulnerabilities and implement OpenAPI/Swagger documentation"],
-                recommendedResources: [{ title: "OWASP API Security Top 10", url: "https://owasp.org/www-project-api-security/", type: "documentation", provider: "OWASP" }],
-                practicalActivities: ["Build a secure backend service with comprehensive Postman test collection"],
-                expectedDeliverable: "Deployed API service with interactive Swagger documentation and automated tests",
+                requiredSkills: [gap3, gap4].filter(Boolean),
+                learningObjectives: [`Demonstrate independent ${targetCareer} problem solving at target seniority`],
+                recommendedResources: [],
+                practicalActivities: [`Execute and document ${capstone2}`],
+                expectedDeliverable: `Second verified ${targetCareer} portfolio artifact`,
                 estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
                 priority: "high",
-                dependencies: ["Database Modeling, Indexing & Query Optimization"],
-                completionCriteria: "Passes 100% of integration test assertions with zero unauthorized data leaks.",
-            },
-            {
-                phaseNumber: 3,
-                phaseTitle: "Phase 3: Production Capstone Projects & Deployment",
-                title: "Full-Stack Production Capstone 1 (SaaS Platform)",
-                description: "Build, deploy, and launch a full-featured web application with modern frontend, backend, payments/auth, and database.",
-                category: "portfolio",
-                requiredSkills: ["Full-Stack Architecture", "State Management", "Docker", "Cloud Hosting"],
-                learningObjectives: ["Deliver a responsive, accessible user experience integrated with secure backend APIs"],
-                recommendedResources: [{ title: "Full Stack Open", url: "https://fullstackopen.com/en/", type: "course", provider: "Univ. of Helsinki" }],
-                practicalActivities: ["Develop and deploy full application to Vercel/Render with automated CI/CD"],
-                expectedDeliverable: "Live running public web application with GitHub repository and README demo GIF",
-                estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                priority: "high",
-                dependencies: ["Production REST API with Authentication & Security"],
-                completionCriteria: "Application is publicly accessible, mobile-responsive, and achieves >90 Lighthouse performance score.",
-            },
-            {
-                phaseNumber: 3,
-                phaseTitle: "Phase 3: Production Capstone Projects & Deployment",
-                title: "Full-Stack Production Capstone 2 (Real-Time System)",
-                description: "Architect a real-time collaborative application using WebSockets/event streaming, caching, and background jobs.",
-                category: "portfolio",
-                requiredSkills: ["WebSockets / Streaming", "Redis Caching", "Background Workers"],
-                learningObjectives: ["Handle concurrent real-time client events with low latency"],
-                recommendedResources: [{ title: "Real-Time Systems Architecture Guide", url: "https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API", type: "documentation", provider: "MDN" }],
-                practicalActivities: ["Implement real-time collaboration or live dashboard with sub-50ms message latency"],
-                expectedDeliverable: "Live deployed real-time application with documented architecture blueprint",
-                estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                priority: "high",
-                dependencies: ["Full-Stack Production Capstone 1 (SaaS Platform)"],
-                completionCriteria: "Multi-user concurrency test verifies instantaneous updates without message loss.",
+                dependencies: [`Capstone 1: ${capstone1.slice(0, 75)}`],
+                completionCriteria: `Deliverable is ready to walk through in interviews.`,
             },
             {
                 phaseNumber: 4,
-                phaseTitle: "Phase 4: ATS Resume Optimization & Interview Mastery",
-                title: "ATS-Optimized Resume Overhaul & Portfolio Showcase",
-                description: "Transform your resume using the STAR method (Situation, Task, Action, Result) with quantifiable impact metrics.",
-                category: "portfolio",
-                requiredSkills: ["ATS Formatting", "STAR Method", "Portfolio Presentation"],
-                learningObjectives: ["Format a 1-page single-column ATS resume scoring >85 on recruiter screening parsers"],
-                recommendedResources: [{ title: "Technical Resume & Portfolio Handbook", url: "https://www.freecodecamp.org/news/how-to-write-a-good-resume-in-tech/", type: "tutorial", provider: "freeCodeCamp" }],
-                practicalActivities: ["Rewrite all project and experience bullets to lead with action verbs and metrics"],
-                expectedDeliverable: "Polished PDF resume and live portfolio website showcasing verified deliverables",
+                phaseTitle: `Phase 4: Credentials & ${targetCareer} Interview Mastery`,
+                title: `Prepare for ${targetCert}`,
+                description: `Complete structured preparation and practice assessments for ${targetCert}.`,
+                category: "certification",
+                requiredSkills: [targetCert],
+                learningObjectives: [`Validate ${targetCareer} readiness against industry credential standards`],
+                recommendedResources: [],
+                practicalActivities: [`Complete practice exams or coursework for ${targetCert}`],
+                expectedDeliverable: `Credential readiness assessment or completed certificate`,
                 estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
-                priority: "high",
-                dependencies: ["Full-Stack Production Capstone 2 (Real-Time System)"],
-                completionCriteria: "Resume accurately documents all completed capstones with verified live URLs.",
+                priority: "medium",
+                dependencies: [`Capstone 2: ${capstone2.slice(0, 75)}`],
+                completionCriteria: `Score >80% on practice assessments for ${targetCert}.`,
             },
             {
                 phaseNumber: 4,
-                phaseTitle: "Phase 4: ATS Resume Optimization & Interview Mastery",
-                title: "Technical Mock Interviews & System Design Preparation",
-                description: "Practice behavioral STAR questions, live coding rounds, and system design architecture questions for ${targetCareer}.",
+                phaseTitle: `Phase 4: Credentials & ${targetCareer} Interview Mastery`,
+                title: `${targetCareer} Mock Interviews & Resume Alignment`,
+                description: `Practice behavioral STAR stories and domain-specific scenario questions for ${targetCareer}.`,
                 category: "interview",
-                requiredSkills: ["System Design", "Behavioral STAR", "Mock Interviews"],
-                learningObjectives: ["Articulate architectural trade-offs with confidence during 45-minute technical interviews"],
-                recommendedResources: [{ title: "System Design Primer", url: "https://github.com/donnemartin/system-design-primer", type: "documentation", provider: "GitHub" }],
-                practicalActivities: ["Complete 5 timed system design diagrams and record mock interview responses"],
-                expectedDeliverable: "Documented interview preparation cheatsheet and recorded technical walk-through",
+                requiredSkills: [`${targetCareer} Interviewing`, "STAR Storytelling"],
+                learningObjectives: [`Articulate verified resume achievements and capstone outcomes clearly`],
+                recommendedResources: [],
+                practicalActivities: [`Conduct 3 timed mock interviews focused on ${targetCareer} scenarios`],
+                expectedDeliverable: `Polished ${targetCareer} resume and interview prep notes`,
                 estimatedDurationWeeks: Math.ceil(weeksPerPhase / 2),
                 priority: "high",
-                dependencies: ["ATS-Optimized Resume Overhaul & Portfolio Showcase"],
-                completionCriteria: "Successfully complete 3 mock interviews answering core architectural trade-offs.",
+                dependencies: [`Prepare for ${targetCert}`],
+                completionCriteria: `Confidently answer core ${targetCareer} scenario and behavioral questions.`,
             },
         ],
     };
