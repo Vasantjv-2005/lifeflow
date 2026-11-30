@@ -156,6 +156,15 @@ const googleAuth = (req, res) => {
         }
         const callbackUrl = (0, env_1.resolveOAuthCallbackUrl)("google", getRequestOrigin(req));
         const { url, state } = (0, google_service_1.generateGoogleAuthUrl)(true, callbackUrl);
+        // Safe diagnostic logging (never logs secrets, tokens, or CSRF state)
+        const actualRedirectUri = new URL(url).searchParams.get("redirect_uri") || callbackUrl;
+        console.info("🔐 [Google OAuth Initiate]", {
+            nodeEnv: env_1.env.NODE_ENV,
+            configuredGoogleCallbackUrl: env_1.env.GOOGLE_CALLBACK_URL,
+            backendPublicUrl: process.env.RENDER_EXTERNAL_URL || getRequestOrigin(req) || "not-set",
+            selectedFrontendOrigin: clientUrl,
+            actualRedirectUri,
+        });
         // Store CSRF state & validated client origin in secure httpOnly cookies (valid for 10 minutes)
         res.cookie("oauth_state", state, oauthCookieOptions);
         res.cookie(OAUTH_ORIGIN_COOKIE, clientUrl, oauthCookieOptions);

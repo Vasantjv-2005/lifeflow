@@ -77,6 +77,15 @@ const parseEnv = () => {
             .join("; ");
         throw new Error(`Environment configuration error: ${issues}`);
     }
+    if (parsed.data.NODE_ENV === "production") {
+        const rawGoogleCallback = process.env.GOOGLE_CALLBACK_URL?.trim();
+        if (!rawGoogleCallback) {
+            throw new Error("Environment configuration error: [GOOGLE_CALLBACK_URL] GOOGLE_CALLBACK_URL must be explicitly set in production (e.g. https://lifeflow-1-qzfb.onrender.com/api/auth/google/callback).");
+        }
+        if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(rawGoogleCallback)) {
+            throw new Error("Environment configuration error: [GOOGLE_CALLBACK_URL] GOOGLE_CALLBACK_URL cannot point to localhost in production.");
+        }
+    }
     return parsed.data;
 };
 exports.env = parseEnv();
