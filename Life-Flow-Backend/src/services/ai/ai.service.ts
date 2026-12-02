@@ -1870,10 +1870,16 @@ export const generateScenarios = async (
         "- If 'Other' or a custom decision: Create a customized multi-phase action roadmap that directly resolves the user's specific dilemma! " +
         "Format: Return a valid JSON object with optional 'decisionOverview' ({ yourDecision, whatWeKnow, assumptions }) and 'scenarios' containing an array of 3 distinct scenario objects (optimistic, realistic, pessimistic), each with name, description, type, riskLevel, steps, and outcomes.";
 
-    const maxAttempts = requireLlm ? 3 : 1;
+    const isGroq = apiUrl.includes("groq.com");
+    const candidateModels = isGroq
+        ? Array.from(new Set([model, "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]))
+        : [model];
+    const maxAttempts = requireLlm ? Math.max(3, candidateModels.length) : 1;
+    let modelIdx = 0;
     let lastError: AppError | null = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const activeModel = candidateModels[Math.min(modelIdx, candidateModels.length - 1)];
         try {
             const response = await fetch(apiUrl, {
                 method: "POST",
@@ -1882,9 +1888,9 @@ export const generateScenarios = async (
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify({
-                    model,
+                    model: activeModel,
                     temperature: 0.4,
-                    max_tokens: 4096,
+                    max_tokens: 3000,
                     response_format: { type: "json_object" },
                     messages: [
                         {
@@ -1906,12 +1912,31 @@ export const generateScenarios = async (
                     console.warn(`AI provider returned HTTP ${response.status}. Using domain fallback.`);
                     return isCareer ? generateCareerScenarios(input) : generateStructuredScenarioFallback(input);
                 }
+
+                if (response.status === 429) {
+                    console.warn(
+                        `Attempt ${attempt}/${maxAttempts} hit 429 TPM rate limit on model "${activeModel}". Switching model / backing off.`
+                    );
+                    if (modelIdx < candidateModels.length - 1) {
+                        modelIdx++;
+                    } else {
+                        const retrySec = Number(response.headers.get("retry-after") || "2");
+                        const waitMs = Math.min(5000, Math.max(1000, (isNaN(retrySec) ? 2 : retrySec) * 1000));
+                        await new Promise((resolve) => setTimeout(resolve, waitMs));
+                    }
+                    lastError = new AppError(
+                        "AI rate limit reached on provider. Please wait a few seconds and try again.",
+                        429
+                    );
+                    continue;
+                }
+
                 const err = new AppError(
                     `AI provider returned HTTP ${response.status}${errBody ? `: ${errBody.slice(0, 200)}` : ""}`,
                     502
                 );
                 // Do not retry permanent 4xx auth/config errors (except 429 rate limit)
-                if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+                if (response.status >= 400 && response.status < 500) {
                     throw err;
                 }
                 lastError = err;
