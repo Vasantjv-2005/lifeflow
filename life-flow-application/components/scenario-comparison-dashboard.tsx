@@ -41,6 +41,79 @@ export function ScenarioComparisonDashboardView({
       return comparisonData.scenarios
     }
 
+    const catLower = (category || "").toLowerCase()
+    const isHealth = catLower.includes("health") || catLower.includes("wellbeing")
+    const isRelationship = catLower.includes("relationship")
+    const isFinance = catLower.includes("finance") || catLower.includes("money")
+    const isLifestyle = catLower.includes("lifestyle")
+    const isBusiness = catLower.includes("business") || catLower.includes("venture")
+    const isEducation = catLower.includes("education")
+
+    const domainDefaults = isHealth
+      ? {
+          expenses: ["Whole-food nutrition groceries", "Basic home/gym workout gear"],
+          lowCost: "Bodyweight home workouts, outdoor walking/running, free sleep & nutrition tracking.",
+          skills: ["Nutrition & Protein Pacing", "Consistent Sleep Schedule", "Progressive Exercise"],
+          foundational: ["Daily hydration & meal prep", "Circadian sleep hygiene", "Consistent movement"],
+          toDevelop: ["Sustainable habit stacking", "Recovery & stress management", "Portion awareness"],
+        }
+      : isRelationship
+      ? {
+          expenses: ["Shared quality time / activities", "Couples communication books or workshops"],
+          lowCost: "Weekly walk-and-talk check-ins, free Gottman/NVC articles, shared home rituals.",
+          skills: ["Active Listening", "Boundary Setting", "Conflict De-escalation"],
+          foundational: ["Emotional self-awareness", "Transparent expectations", "Empathy"],
+          toDevelop: ["Collaborative problem-solving", "Healthy autonomy & trust", "Calm repair habits"],
+        }
+      : isFinance
+      ? {
+          expenses: ["Budgeting / expense tracking setup", "Emergency reserve contributions"],
+          lowCost: "Free spreadsheet trackers, Bogleheads & Khan Academy personal finance guides.",
+          skills: ["Zero-Based Budgeting", "Debt Paydown Strategy", "Automated Saving"],
+          foundational: ["Expense auditing", "Cash-flow visibility", "Spending discipline"],
+          toDevelop: ["Long-term index investing", "Risk & reserve management", "Tax efficiency"],
+        }
+      : isLifestyle
+      ? {
+          expenses: ["Environment & workspace adjustments", "Routine & habit-tracking tools"],
+          lowCost: "Free time-blocking templates, library books, outdoor daily routines.",
+          skills: ["Time Blocking", "Habit Stacking", "Digital Boundaries"],
+          foundational: ["Energy & priority auditing", "Environment design", "Daily rhythm"],
+          toDevelop: ["Deep focus consistency", "Restorative downtime habits", "Clutter reduction"],
+        }
+      : isBusiness
+      ? {
+          expenses: ["MVP validation & landing page", "Customer outreach & initial operations"],
+          lowCost: "Lean customer interviews, no-code prototypes, organic community distribution.",
+          skills: ["Customer Discovery", "Unit Economics (CAC/LTV)", "Go-To-Market Execution"],
+          foundational: ["Problem validation", "Cash-flow discipline", "User feedback loops"],
+          toDevelop: ["Offer positioning", "Repeatable sales & operations", "Retention strategy"],
+        }
+      : isEducation
+      ? {
+          expenses: ["Official exam registration & prep guides", "Mock test platforms"],
+          lowCost: "Official sample papers, MIT OCW / Khan Academy, free peer study groups.",
+          skills: ["Diagnostic Mock Analysis", "Core Syllabus Mastery", "Application Strategy"],
+          foundational: ["Structured study schedule", "Timed practice", "Active recall"],
+          toDevelop: ["Weak-area remediation", "SOP & interview readiness", "Exam pacing"],
+        }
+      : {
+          expenses: ["Essential domain resources", "Core tools & preparation materials"],
+          lowCost: "Free official guides, open resources, public courses, and peer communities.",
+          skills: ["Core Domain Execution", "Consistent Daily Practice", "Progress Review"],
+          foundational: ["Structured planning", "Consistency & follow-through", "Clear priorities"],
+          toDevelop: ["Applied execution", "Adaptive troubleshooting", "Measurable milestones"],
+        }
+
+    const isGenericStep = (val?: string) => !val || /^(step|phase|milestone)\s*\d*[:.\-]?$/i.test(val.trim())
+    const isGenericOutcome = (val?: string) => !val || /^outcome\s*\d*[:.\-]?$/i.test(val.trim())
+    const formatActionLine = (text?: string) => {
+      const clean = (text || "").replace(/\s+/g, " ").trim()
+      if (!clean) return ""
+      const first = clean.split(/[.!?]/)[0]?.trim() || clean
+      return first.length > 85 ? `${first.slice(0, 82).trim()}...` : first
+    }
+
     const types: Array<"optimistic" | "realistic" | "pessimistic"> = [
       "optimistic",
       "realistic",
@@ -95,7 +168,14 @@ export function ScenarioComparisonDashboardView({
 
       const milestones =
         found.steps && found.steps.length > 0
-          ? found.steps.map((st) => `${st.timeframe ? `[${st.timeframe}] ` : ""}${st.title}`).slice(0, 4)
+          ? found.steps
+              .map((st, idx) => {
+                const actionText = !isGenericStep(st.title)
+                  ? st.title
+                  : formatActionLine(st.whatToDo || st.description) || `Action ${idx + 1}`
+                return `${st.timeframe ? `[${st.timeframe}] ` : ""}${actionText}`
+              })
+              .slice(0, 4)
           : ["Phase 1 kickoff", "Milestone build", "Final achievement"]
 
       const dailyCommitment =
@@ -107,15 +187,15 @@ export function ScenarioComparisonDashboardView({
 
       const budgetRange =
         t === "optimistic"
-          ? "$100 - $300 (Fast tools & certifications)"
+          ? "$100 - $300 (Fast-track tools & resources)"
           : t === "realistic"
-          ? "$0 - $100 (Affordable courses & materials)"
-          : "Free ($0 - using free open resources)"
+          ? "$0 - $100 (Affordable everyday resources)"
+          : "Free ($0 - using free & zero-cost habits)"
 
       const keyExpenses =
         found.requiredResources && found.requiredResources.length > 0
           ? found.requiredResources.slice(0, 3)
-          : ["Standard learning & software access", "Portfolio hosting / basic equipment"]
+          : domainDefaults.expenses
 
       let diffLevel: "Beginner-Friendly" | "Intermediate" | "Advanced" = "Intermediate"
       let diffReason = "Balanced pace with standard challenges."
@@ -124,7 +204,7 @@ export function ScenarioComparisonDashboardView({
         diffReason = "High pace requiring uninterrupted focus, fast milestones, and strict daily consistency."
       } else if (t === "realistic") {
         diffLevel = "Intermediate"
-        diffReason = "Practical pacing allowing room for normal setbacks, everyday responsibilities, and steady compound learning."
+        diffReason = "Practical pacing allowing room for normal setbacks, everyday responsibilities, and steady compound progress."
       } else {
         diffLevel = "Beginner-Friendly"
         diffReason = "Slower and more forgiving pace that prioritizes fundamentals, low budget, and emotional resilience over speed."
@@ -132,19 +212,25 @@ export function ScenarioComparisonDashboardView({
 
       const achievements =
         found.outcomes && found.outcomes.length > 0
-          ? found.outcomes.map((o) => o.title).slice(0, 3)
+          ? found.outcomes
+              .map((o, idx) =>
+                !isGenericOutcome(o.title)
+                  ? o.title
+                  : formatActionLine(o.description) || `Projected outcome ${idx + 1}`
+              )
+              .slice(0, 3)
           : found.advantages && found.advantages.length > 0
           ? found.advantages.slice(0, 3)
           : [goal || "Target milestone achieved."]
 
       const expectedProgress =
         found.outcomes?.[0]?.description ||
-        `Progressively build skills and confidence towards ${goal || "your primary goal"}.`
+        `Progressively build momentum towards ${goal || "your primary goal"}.`
 
       const opportunities =
         found.advantages && found.advantages.length > 0
           ? found.advantages.slice(0, 3)
-          : ["Strong portfolio pieces", "Career growth", "Mastered core competencies"]
+          : domainDefaults.skills
 
       const challenges =
         found.challenges && found.challenges.length > 0
@@ -161,7 +247,7 @@ export function ScenarioComparisonDashboardView({
         t === "optimistic"
           ? "Falling behind on ambitious weekly targets if life events intervene."
           : t === "realistic"
-          ? "Balancing day-to-day workload with study or practice blocks."
+          ? "Balancing day-to-day workload with daily focus blocks."
           : "Taking too long to complete early milestones due to caution."
 
       const backupPlan =
@@ -172,10 +258,14 @@ export function ScenarioComparisonDashboardView({
           ? "Protect a minimum 30-minute daily habit and pause non-essential side tasks."
           : "Break tasks into tiny 15-minute daily micro-habits to rebuild momentum.")
 
-      const skillsNeeded =
+      const stepSkillLabels =
         found.steps && found.steps.length > 0
-          ? found.steps.map((s) => s.title).slice(0, 3)
-          : ["Core domain knowledge", "Hands-on project building", "Effective time-blocking"]
+          ? found.steps
+              .map((s) => (!isGenericStep(s.title) ? s.title : formatActionLine(s.whatToDo || s.description)))
+              .filter(Boolean)
+              .slice(0, 3)
+          : []
+      const skillsNeeded = stepSkillLabels.length > 0 ? stepSkillLabels : domainDefaults.skills
 
       return {
         type: t,
@@ -190,7 +280,7 @@ export function ScenarioComparisonDashboardView({
         estimatedCost: {
           budgetRange,
           keyExpenses,
-          lowCostAlternatives: "Free official documentation, open-source tools, public YouTube courses, and community forums.",
+          lowCostAlternatives: domainDefaults.lowCost,
         },
         difficulty: {
           level: diffLevel,
@@ -208,12 +298,12 @@ export function ScenarioComparisonDashboardView({
         },
         requiredSkills: {
           skillsNeeded,
-          foundationalSkills: ["Basic problem-solving", "Curiosity & consistency", "Reading documentation"],
-          skillsToDevelop: ["Hands-on project execution", "Deep focus habits", "Independent troubleshooting"],
+          foundationalSkills: domainDefaults.foundational,
+          skillsToDevelop: domainDefaults.toDevelop,
         },
       }
     })
-  }, [comparisonData, scenarios, decisionTitle, goal])
+  }, [comparisonData, scenarios, decisionTitle, goal, category])
 
   const getHeaderTheme = (type: string) => {
     switch (type) {

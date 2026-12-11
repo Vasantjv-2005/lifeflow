@@ -145,10 +145,21 @@ export interface DomainRoadmapConfig {
 
 export function getDomainRoadmapData(title: string, goal?: string, category?: string): DomainRoadmapConfig {
   const q = `${title} ${goal || ""} ${category || ""}`.toLowerCase()
-  const cat = (category || "").toLowerCase()
+  const cat = (category || "").trim().toLowerCase()
+  const isExplicitCategory =
+    cat.includes("relationship") ||
+    cat.includes("health") ||
+    cat.includes("wellbeing") ||
+    cat.includes("money") ||
+    cat.includes("finance") ||
+    cat.includes("lifestyle") ||
+    cat.includes("business") ||
+    cat.includes("venture") ||
+    cat.includes("education") ||
+    cat.includes("career")
 
   // 0A. RELATIONSHIPS & INTERPERSONAL DYNAMICS
-  if (cat.includes("relationship") || /\b(relationship|relationships|partner|marriage|dating|couple|family|spouse|friendship|co-living|relocate together)\b/i.test(q)) {
+  if (cat.includes("relationship") || (!isExplicitCategory && /\b(relationship|relationships|partner|marriage|dating|couple|family|spouse|friendship|co-living|relocate together)\b/i.test(q))) {
     return {
       jobKeywords: "",
       guideHeading: "Relationship Harmony & Shared Living Playbook",
@@ -247,7 +258,7 @@ export function getDomainRoadmapData(title: string, goal?: string, category?: st
   }
 
   // 0B. HEALTH & WELLBEING
-  if (cat.includes("health") || cat.includes("wellbeing") || /\b(health|fitness|wellness|wellbeing|weight loss|gym|nutrition|workout|diet|exercise|mental health|sleep|recovery|vitality)\b/i.test(q)) {
+  if (cat.includes("health") || cat.includes("wellbeing") || (!isExplicitCategory && /\b(health|fitness|wellness|wellbeing|weight loss|gym|nutrition|workout|diet|exercise|mental health|sleep|recovery|vitality)\b/i.test(q))) {
     return {
       jobKeywords: "",
       guideHeading: "Health, Vitality & Wellness Protocol Playbook",
@@ -342,7 +353,7 @@ export function getDomainRoadmapData(title: string, goal?: string, category?: st
   }
 
   // 0C. MONEY, FINANCE & INVESTMENT
-  if (cat.includes("money") || cat.includes("finance") || /\b(finance|financial|invest|investing|stock market|crypto|wealth|budget|budgeting|savings|debt|fire|emergency fund|real estate|portfolio|mutual funds)\b/i.test(q)) {
+  if (cat.includes("money") || cat.includes("finance") || (!isExplicitCategory && /\b(finance|financial|invest|investing|stock market|crypto|wealth|budget|budgeting|savings|debt|fire|emergency fund|real estate|portfolio|mutual funds)\b/i.test(q))) {
     return {
       jobKeywords: "Financial Analyst",
       guideHeading: "Financial Independence & Wealth Building Playbook",

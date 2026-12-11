@@ -48,6 +48,11 @@ const generatedScenarioSchema = zod_1.z.object({
             "custom",
         ])),
         riskLevel: zod_1.z.preprocess(normalizeRiskOrImpact, zod_1.z.enum(["low", "medium", "high"])),
+        expectedTimeline: zod_1.z.string().trim().max(200).optional(),
+        advantages: zod_1.z.array(zod_1.z.string().trim().max(500)).max(10).optional(),
+        challenges: zod_1.z.array(zod_1.z.string().trim().max(500)).max(10).optional(),
+        requiredResources: zod_1.z.array(zod_1.z.string().trim().max(500)).max(10).optional(),
+        backupPlan: zod_1.z.string().trim().max(2000).optional(),
         learningRoadmap: zod_1.z.record(zod_1.z.string(), zod_1.z.any()).optional(),
         interviewPreparation: zod_1.z.record(zod_1.z.string(), zod_1.z.any()).optional(),
         opportunitiesAndBackup: zod_1.z.record(zod_1.z.string(), zod_1.z.any()).optional(),
@@ -109,6 +114,15 @@ const toOptionalString = (val) => {
     const str = String(val).trim();
     return str || undefined;
 };
+const toOptionalStringArray = (val) => {
+    if (!Array.isArray(val))
+        return undefined;
+    const cleaned = val
+        .map((v) => String(v ?? "").trim())
+        .filter(Boolean)
+        .slice(0, 10);
+    return cleaned.length > 0 ? cleaned : undefined;
+};
 /**
  * Normalizes minor structural variations in LLM scenario JSON responses
  * (e.g. keyed objects instead of arrays, missing stepNumber, null optional fields)
@@ -118,6 +132,32 @@ const normalizeScenarioPayload = (parsed) => {
     if (!parsed || typeof parsed !== "object")
         return parsed;
     const obj = { ...parsed };
+    if (obj.decisionOverview && typeof obj.decisionOverview === "object") {
+        const rawOverview = obj.decisionOverview;
+        const normalizeStringList = (val) => {
+            if (Array.isArray(val)) {
+                const items = val.map((v) => String(v ?? "").trim()).filter(Boolean);
+                return items.length > 0 ? items : undefined;
+            }
+            if (typeof val === "string") {
+                const trimmed = val.trim();
+                return trimmed ? [trimmed] : undefined;
+            }
+            return undefined;
+        };
+        const assumptions = normalizeStringList(rawOverview.assumptions);
+        const missingDetails = normalizeStringList(rawOverview.missingDetails);
+        obj.decisionOverview = {
+            ...(toOptionalString(rawOverview.yourDecision)
+                ? { yourDecision: toOptionalString(rawOverview.yourDecision) }
+                : {}),
+            ...(toOptionalString(rawOverview.whatWeKnow)
+                ? { whatWeKnow: toOptionalString(rawOverview.whatWeKnow) }
+                : {}),
+            assumptions: assumptions ?? [],
+            ...(missingDetails ? { missingDetails } : {}),
+        };
+    }
     let rawScenarios = [];
     if (Array.isArray(obj.scenarios)) {
         rawScenarios = obj.scenarios;
@@ -149,20 +189,38 @@ const normalizeScenarioPayload = (parsed) => {
             name;
         const type = sc.type || defaultTypes[idx] || "realistic";
         const riskLevel = sc.riskLevel || sc.risk || "medium";
+        const isGenericLabel = (val, prefix) => {
+            if (!val)
+                return true;
+            const pattern = prefix === "step"
+                ? /^(step|phase|milestone)\s*\d*[:.\-]?$/i
+                : /^outcome\s*\d*[:.\-]?$/i;
+            return pattern.test(val.trim());
+        };
+        const summarizeActionText = (text, fallback) => {
+            const clean = text.replace(/\s+/g, " ").trim();
+            if (!clean)
+                return fallback;
+            const firstSentence = clean.split(/[.!?]/)[0]?.trim() || clean;
+            return firstSentence.length > 72 ? `${firstSentence.slice(0, 69).trim()}...` : firstSentence;
+        };
         const rawSteps = Array.isArray(sc.steps) ? sc.steps : [];
         const steps = rawSteps.map((step, sIdx) => {
             if (typeof step === "string") {
                 return {
                     stepNumber: sIdx + 1,
-                    title: `Step ${sIdx + 1}`,
+                    title: summarizeActionText(step, `Action ${sIdx + 1}`),
                     description: step,
                 };
             }
             if (!step || typeof step !== "object")
                 return step;
             const st = step;
-            const title = toOptionalString(st.title) || toOptionalString(st.name) || `Phase ${sIdx + 1}`;
-            const stepDesc = toOptionalString(st.description) || toOptionalString(st.whatToDo) || title;
+            const rawTitle = toOptionalString(st.title) || toOptionalString(st.name);
+            const stepDesc = toOptionalString(st.description) || toOptionalString(st.whatToDo) || rawTitle || `Action ${sIdx + 1}`;
+            const title = !isGenericLabel(rawTitle, "step")
+                ? rawTitle
+                : summarizeActionText(toOptionalString(st.whatToDo) || stepDesc, `Action ${sIdx + 1}`);
             return {
                 stepNumber: Number(st.stepNumber) > 0 ? Number(st.stepNumber) : sIdx + 1,
                 title,
@@ -178,7 +236,7 @@ const normalizeScenarioPayload = (parsed) => {
         const outcomes = rawOutcomes.map((outcome, oIdx) => {
             if (typeof outcome === "string") {
                 return {
-                    title: `Outcome ${oIdx + 1}`,
+                    title: summarizeActionText(outcome, `Result ${oIdx + 1}`),
                     description: outcome,
                     probability: 70,
                     impact: "medium",
@@ -187,8 +245,11 @@ const normalizeScenarioPayload = (parsed) => {
             if (!outcome || typeof outcome !== "object")
                 return outcome;
             const oc = outcome;
-            const title = toOptionalString(oc.title) || toOptionalString(oc.name) || `Outcome ${oIdx + 1}`;
-            const ocDesc = toOptionalString(oc.description) || title;
+            const rawTitle = toOptionalString(oc.title) || toOptionalString(oc.name);
+            const ocDesc = toOptionalString(oc.description) || rawTitle || `Projected result ${oIdx + 1}`;
+            const title = !isGenericLabel(rawTitle, "outcome")
+                ? rawTitle
+                : summarizeActionText(ocDesc, `Projected result ${oIdx + 1}`);
             return {
                 title,
                 description: ocDesc,
@@ -203,6 +264,21 @@ const normalizeScenarioPayload = (parsed) => {
             description,
             type,
             riskLevel,
+            ...(toOptionalString(sc.expectedTimeline)
+                ? { expectedTimeline: toOptionalString(sc.expectedTimeline) }
+                : {}),
+            ...(toOptionalStringArray(sc.advantages)
+                ? { advantages: toOptionalStringArray(sc.advantages) }
+                : {}),
+            ...(toOptionalStringArray(sc.challenges)
+                ? { challenges: toOptionalStringArray(sc.challenges) }
+                : {}),
+            ...(toOptionalStringArray(sc.requiredResources)
+                ? { requiredResources: toOptionalStringArray(sc.requiredResources) }
+                : {}),
+            ...(toOptionalString(sc.backupPlan)
+                ? { backupPlan: toOptionalString(sc.backupPlan) }
+                : {}),
             ...(sc.learningRoadmap && typeof sc.learningRoadmap === "object"
                 ? { learningRoadmap: sc.learningRoadmap }
                 : {}),
@@ -238,13 +314,38 @@ const getAIConfig = () => {
  */
 const generateStructuredScenarioFallback = (input) => {
     const combinedText = `${input.decisionTitle} ${input.goal} ${input.category} ${input.additionalContext || ""}`.toLowerCase();
-    const cat = (input.category || "").toLowerCase();
-    const isRelationships = /\b(relationship|relationships|partner|marriage|marry|dating|couple|family|spouse|friendship|breakup|divorce|co-living)\b/i.test(combinedText) || cat.includes("relationship");
-    const isHealth = /\b(health|fitness|wellness|wellbeing|weight|nutrition|workout|mental health|sleep|diet|exercise|therapy|bodybuilding|marathon|gym)\b/i.test(combinedText) || cat.includes("health") || cat.includes("wellbeing");
-    const isFinance = /\b(money|finance|financial|investing|investment|savings|debt|budget|wealth|portfolio|stocks|crypto|emergency fund|real estate|mortgage)\b/i.test(combinedText) || cat.includes("finance") || cat.includes("money");
-    const isLifestyle = /\b(lifestyle|habit|habits|travel|work-life|work life|minimalism|routine|hobby|digital nomad)\b/i.test(combinedText) || cat.includes("lifestyle");
-    const isBusiness = /\b(startup|business|e-commerce|agency|marketing|sales|freelance|entrepreneur|product manager|saas|cafe|coffee|roastery|restaurant|store|shop|retail)\b/i.test(combinedText) || cat.includes("business");
-    const isEducation = /\b(masters|study abroad|exam|upsc|gre|toefl|ielts|phd|gate|mba|college|university|curriculum|ph\.d)\b/i.test(combinedText) || cat.includes("education");
+    const cat = (input.category || "").trim().toLowerCase();
+    const isExplicitCategory = cat.includes("relationship") ||
+        cat.includes("health") ||
+        cat.includes("wellbeing") ||
+        cat.includes("finance") ||
+        cat.includes("money") ||
+        cat.includes("lifestyle") ||
+        cat.includes("business") ||
+        cat.includes("venture") ||
+        cat.includes("education") ||
+        cat.includes("career");
+    const isRelationships = cat.includes("relationship") ||
+        (!isExplicitCategory &&
+            /\b(relationship|relationships|partner|marriage|marry|dating|couple|family|spouse|friendship|breakup|divorce|co-living)\b/i.test(combinedText));
+    const isHealth = cat.includes("health") ||
+        cat.includes("wellbeing") ||
+        (!isExplicitCategory &&
+            /\b(health|fitness|wellness|wellbeing|weight|nutrition|workout|mental health|sleep|diet|exercise|therapy|bodybuilding|marathon|gym)\b/i.test(combinedText));
+    const isFinance = cat.includes("finance") ||
+        cat.includes("money") ||
+        (!isExplicitCategory &&
+            /\b(money|finance|financial|investing|investment|savings|debt|budget|wealth|portfolio|stocks|crypto|emergency fund|real estate|mortgage)\b/i.test(combinedText));
+    const isLifestyle = cat.includes("lifestyle") ||
+        (!isExplicitCategory &&
+            /\b(lifestyle|habit|habits|travel|work-life|work life|minimalism|routine|hobby|digital nomad)\b/i.test(combinedText));
+    const isBusiness = cat.includes("business") ||
+        cat.includes("venture") ||
+        (!isExplicitCategory &&
+            /\b(startup|business|e-commerce|agency|marketing|sales|freelance|entrepreneur|product manager|saas|cafe|coffee|roastery|restaurant|store|shop|retail)\b/i.test(combinedText));
+    const isEducation = cat.includes("education") ||
+        (!isExplicitCategory &&
+            /\b(masters|study abroad|exam|upsc|gre|toefl|ielts|phd|gate|mba|college|university|curriculum|ph\.d)\b/i.test(combinedText));
     const isAI = /\b(ai|genai|llm|nlp)\b|artificial intelligence|machine learning|deep learning|data science|data scientist|data analyst|computer vision/i.test(combinedText);
     const isCloudDevOps = /\b(devops|cloud|aws|azure|gcp|docker|kubernetes|terraform|sre)\b|platform engineering|sysadmin/i.test(combinedText);
     const isMobile = /\b(mobile|flutter|react native|ios|swift|android|kotlin)\b|app dev/i.test(combinedText);
@@ -1694,16 +1795,16 @@ const generateScenarios = async (input, options = {}) => {
         budget: input.budget,
         additionalContext: input.additionalContext?.trim(),
     };
-    const careerSystemPrompt = "You are an intelligent Career Acceleration and Technical Decision Engine. " +
+    const careerSystemPrompt = "You are an intelligent Career Acceleration and Role Decision Engine for ANY industry (software, healthcare, finance, law, education, design, trades, management, etc.). " +
         "CRITICAL REQUIREMENT: Generate 3 COMPLETELY UNIQUE, DEEPLY DETAILED, CUSTOMIZED SCENARIOS tailored strictly to the exact 'decisionUnderConsideration', 'category', 'primaryGoal', and 'additionalContext' provided by the user. " +
-        "NEVER reuse generic templates across different decisions. Every phase, topic, book, interview question, and capstone project must specifically match this exact role/decision:\n" +
-        "1. OPTIMISTIC ('type': 'optimistic'): Deep multi-phase learning roadmap. Include both 'steps' + 'outcomes' AND 'learningRoadmap': { targetRole, estimatedLearningTime, dailyCommitment, overview, stages: [4 chronological phases e.g. Foundations, Core Backend/Stack, Frontend & Integration, Deployment & System Design. Each stage has: stageNumber (1..4), title, timeframe, skillsToMaster (4-6 exact sub-topics), coreConcepts (3-4 clear explanations), technologiesAndTools (4-6 tools), practicalExercises (2-3 hands-on exercises), handsOnLabs (1-2 labs), recommendedResources: [{ title, provider, isFree: true }], milestone (clear completion criteria)] }.\n" +
-        "2. REALISTIC ('type': 'realistic'): Comprehensive interview preparation. Include both 'steps' + 'outcomes' AND 'interviewPreparation': { targetRole, overview, frequentlyTestedConcepts (5 items), recommendedBooks: [3-4 curated role-specific technical books with { title, author, whyItHelps, keyChapters: [2-3 chapters] }], subjects: [3-4 subjects covering Beginner, Intermediate, and Advanced with { subjectName, expectedKnowledgeLevel: 'Beginner'|'Intermediate'|'Advanced', whatToUnderstand, importantTopics, detailedSubtopics, practicalExercises, interviewQuestions: [{ question, answerHint, type: 'technical'|'scenario' }], checklist }], hrInterviewQuestions: [{ question, guidance }], resumeChecklist }.\n" +
-        "3. PESSIMISTIC ('type': 'pessimistic'): Practical capstone projects & job execution. Include both 'steps' + 'outcomes' AND 'opportunitiesAndBackup': { targetRole, overview, projects: [3-4 portfolio-ready capstone projects tailored to this exact role with { name, level: 'Beginner'|'Intermediate'|'Advanced', problemSolved, architectureOverview, technologies, skillsDemonstrated, coreFeatures, implementationSteps, expectedOutput, githubRecommendations }], recoveryStrategy: { reasonsForStruggle, resumeImprovements, thirtyDayActionPlan } }.\n" +
+        "NEVER reuse generic templates or assume software engineering if the user's career is non-technical. Every phase, topic, book, interview question, and portfolio project must specifically match this exact role/decision:\n" +
+        "1. OPTIMISTIC ('type': 'optimistic'): Deep multi-phase learning roadmap. Include both 'steps' + 'outcomes' AND 'learningRoadmap': { targetRole, estimatedLearningTime, dailyCommitment, overview, stages: [4 chronological phases tailored to this exact field. Each stage has: stageNumber (1..4), title, timeframe, skillsToMaster (4-6 exact sub-topics), coreConcepts (3-4 clear explanations), technologiesAndTools (4-6 domain tools/platforms/methods), practicalExercises (2-3 hands-on exercises), handsOnLabs (1-2 practical labs/simulations), recommendedResources: [{ title, provider, isFree: true }], milestone (clear completion criteria)] }.\n" +
+        "2. REALISTIC ('type': 'realistic'): Comprehensive interview & assessment preparation. Include both 'steps' + 'outcomes' AND 'interviewPreparation': { targetRole, overview, frequentlyTestedConcepts (5 items), recommendedBooks: [3-4 curated role-specific books or study guides with { title, author, whyItHelps, keyChapters: [2-3 chapters] }], subjects: [3-4 subjects covering Beginner, Intermediate, and Advanced with { subjectName, expectedKnowledgeLevel: 'Beginner'|'Intermediate'|'Advanced', whatToUnderstand, importantTopics, detailedSubtopics, practicalExercises, interviewQuestions: [{ question, answerHint, type: 'technical'|'scenario' }], checklist }], hrInterviewQuestions: [{ question, guidance }], resumeChecklist }.\n" +
+        "3. PESSIMISTIC ('type': 'pessimistic'): Practical portfolio/capstone projects & job execution. Include both 'steps' + 'outcomes' AND 'opportunitiesAndBackup': { targetRole, overview, projects: [3-4 portfolio-ready capstone projects or case studies tailored to this exact role with { name, level: 'Beginner'|'Intermediate'|'Advanced', problemSolved, architectureOverview, technologies, skillsDemonstrated, coreFeatures, implementationSteps, expectedOutput, githubRecommendations }], recoveryStrategy: { reasonsForStruggle, resumeImprovements, thirtyDayActionPlan } }.\n" +
         "Return a valid JSON object with 'decisionOverview' ({ yourDecision, whatWeKnow, assumptions }) and 'scenarios' containing the 3 scenario objects (optimistic, realistic, pessimistic).";
     const generalSystemPrompt = "You are an intelligent life simulation and strategic decision engine. " +
         "CRITICAL REQUIREMENT: YOU MUST DYNAMICALLY AND UNIQUELY GENERATE 3 DISTINCT SCENARIOS (optimistic, realistic, pessimistic) TAILORED 100% SPECIFICALLY TO THE EXACT 'decisionUnderConsideration', 'category', 'primaryGoal', and 'additionalContext' PROVIDED BY THE USER! " +
-        "NEVER return generic or repeated advice across different decisions! " +
+        "NEVER return generic or repeated advice across different decisions, and NEVER include 'learningRoadmap', 'interviewPreparation', or 'opportunitiesAndBackup' for non-career categories! " +
         "Adapt your guidance completely according to the domain: " +
         "- If the category is 'Relationships': Focus exclusively on communication, mutual emotional safety, boundary-setting, co-living/relocation logistics, and relationship milestones (DO NOT mention code, resumes, or software). " +
         "- If the category is 'Health & wellbeing': Focus on nutrition protocols, resistance/cardio training, circadian sleep, stress reduction, and habit milestones (DO NOT mention code or resumes). " +
@@ -1712,7 +1813,7 @@ const generateScenarios = async (input, options = {}) => {
         "- If the category is 'Education': Focus on diagnostic exams, syllabus mastery, test preparation (GRE/IELTS/UPSC/etc.), SOP writing, and admission strategy. " +
         "- If the category is 'Business & ventures': Focus on customer discovery, MVP prototyping, unit economics (CAC/LTV), marketing channels, and go-to-market. " +
         "- If 'Other' or a custom decision: Create a customized multi-phase action roadmap that directly resolves the user's specific dilemma! " +
-        "Format: Return a valid JSON object with optional 'decisionOverview' ({ yourDecision, whatWeKnow, assumptions }) and 'scenarios' containing an array of 3 distinct scenario objects (optimistic, realistic, pessimistic), each with name, description, type, riskLevel, steps, and outcomes.";
+        "Format: Return a valid JSON object with 'decisionOverview' ({ yourDecision, whatWeKnow, assumptions }) and 'scenarios' containing an array of 3 distinct scenario objects (optimistic, realistic, pessimistic), each with: name, description, type, riskLevel, expectedTimeline, advantages (3 items), challenges (2-3 items), requiredResources (2-3 items), backupPlan, steps (3-4 steps with stepNumber, descriptive action title — NEVER generic 'Step 1', timeframe, description, whatToDo, howToDoIt, targetResult, completionCheck), and outcomes (2-3 outcomes with descriptive title — NEVER generic 'Outcome 1', description, probability, impact, userControls, dependsOnOthersOrMarket).";
     const isGroq = apiUrl.includes("groq.com");
     const candidateModels = isGroq
         ? Array.from(new Set([model, "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]))

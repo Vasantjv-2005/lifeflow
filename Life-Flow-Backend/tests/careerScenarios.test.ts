@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
 import { generateCareerScenarios, isCareerDecision } from "../src/services/ai/careerScenario.service";
-import { generateScenarios } from "../src/services/ai/ai.service";
+import { generateScenarios, generateStructuredScenarioFallback } from "../src/services/ai/ai.service";
 
 describe("Intelligent Career Scenario Generation Engine", () => {
     describe("Career Decision Detection", () => {
@@ -178,6 +178,28 @@ describe("Intelligent Career Scenario Generation Engine", () => {
                 first.name.toLowerCase().includes("joint") ||
                 first.name.toLowerCase().includes("harmonious"),
                 "Must preserve domain-specific relationship scenarios"
+            );
+        });
+
+        it("should keep all explicit non-career categories isolated even when titles include career keywords", () => {
+            assert.strictEqual(isCareerDecision("Business & ventures", "Hire a UI/UX designer for my SaaS", "Launch MVP"), false);
+            assert.strictEqual(isCareerDecision("Education", "Study to become a software engineer", "Get MSc degree"), false);
+            assert.strictEqual(isCareerDecision("Relationships", "Relocate for my partner's job", "Stay together"), false);
+            assert.strictEqual(isCareerDecision("Money & finance", "Invest my engineer salary with my partner", "Build wealth"), false);
+            assert.strictEqual(isCareerDecision("Health & wellbeing", "Manage stress as a developer", "Sleep 8 hours"), false);
+            assert.strictEqual(isCareerDecision("Lifestyle", "Work-life balance as a designer", "Reclaim evenings"), false);
+
+            const financeWithPartner = generateStructuredScenarioFallback({
+                decisionTitle: "Joint budget with my partner",
+                category: "Money & finance",
+                goal: "Pay off debt and build an emergency fund",
+            });
+            assert.strictEqual(financeWithPartner.scenarios.length, 3);
+            assert.ok(
+                financeWithPartner.scenarios[0].description.toLowerCase().includes("budget") ||
+                financeWithPartner.scenarios[0].description.toLowerCase().includes("debt") ||
+                financeWithPartner.scenarios[0].description.toLowerCase().includes("financial"),
+                "Money & finance must stay in Finance even when 'partner' is in the title"
             );
         });
     });

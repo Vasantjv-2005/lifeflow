@@ -121,13 +121,93 @@ export const buildScenarioComparisonMatrix = (
             };
         }
 
+        const catLower = (decision.category || "").toLowerCase();
+        const isHealth = catLower.includes("health") || catLower.includes("wellbeing");
+        const isRelationship = catLower.includes("relationship");
+        const isFinance = catLower.includes("finance") || catLower.includes("money");
+        const isLifestyle = catLower.includes("lifestyle");
+        const isBusiness = catLower.includes("business") || catLower.includes("venture");
+        const isEducation = catLower.includes("education");
+
+        const domainDefaults = isHealth
+            ? {
+                  expenses: ["Whole-food nutrition groceries", "Basic home/gym workout gear"],
+                  lowCost: "Bodyweight home workouts, outdoor walking/running, free sleep & nutrition tracking.",
+                  skills: ["Nutrition & Protein Pacing", "Consistent Sleep Schedule", "Progressive Exercise"],
+                  foundational: ["Daily hydration & meal prep", "Circadian sleep hygiene"],
+                  toDevelop: ["Sustainable habit stacking", "Recovery & stress management"],
+              }
+            : isRelationship
+            ? {
+                  expenses: ["Shared quality time / activities", "Couples communication books or workshops"],
+                  lowCost: "Weekly walk-and-talk check-ins, free Gottman/NVC articles, shared home rituals.",
+                  skills: ["Active Listening", "Boundary Setting", "Conflict De-escalation"],
+                  foundational: ["Emotional self-awareness", "Transparent expectations"],
+                  toDevelop: ["Collaborative problem-solving", "Healthy autonomy & trust"],
+              }
+            : isFinance
+            ? {
+                  expenses: ["Budgeting / expense tracking setup", "Emergency reserve contributions"],
+                  lowCost: "Free spreadsheet trackers, Bogleheads & Khan Academy finance guides.",
+                  skills: ["Zero-Based Budgeting", "Debt Paydown Strategy", "Automated Saving"],
+                  foundational: ["Expense auditing", "Cash-flow visibility"],
+                  toDevelop: ["Long-term index investing", "Risk & reserve management"],
+              }
+            : isLifestyle
+            ? {
+                  expenses: ["Environment & workspace adjustments", "Routine & habit-tracking tools"],
+                  lowCost: "Free time-blocking templates, library books, outdoor daily routines.",
+                  skills: ["Time Blocking", "Habit Stacking", "Digital Boundaries"],
+                  foundational: ["Energy & priority auditing", "Environment design"],
+                  toDevelop: ["Deep focus consistency", "Restorative downtime habits"],
+              }
+            : isBusiness
+            ? {
+                  expenses: ["MVP validation & landing page", "Customer outreach & initial operations"],
+                  lowCost: "Lean customer interviews, no-code prototypes, organic community distribution.",
+                  skills: ["Customer Discovery", "Unit Economics (CAC/LTV)", "Go-To-Market Execution"],
+                  foundational: ["Problem validation", "Cash-flow discipline"],
+                  toDevelop: ["Offer positioning", "Repeatable sales & operations"],
+              }
+            : isEducation
+            ? {
+                  expenses: ["Official exam registration & prep guides", "Mock test platforms"],
+                  lowCost: "Official sample papers, MIT OCW / Khan Academy, free peer study groups.",
+                  skills: ["Diagnostic Mock Analysis", "Core Syllabus Mastery", "Application Strategy"],
+                  foundational: ["Structured study schedule", "Timed practice"],
+                  toDevelop: ["Weak-area remediation", "SOP & interview readiness"],
+              }
+            : {
+                  expenses: ["Essential domain resources", "Core tools & preparation materials"],
+                  lowCost: "Free official guides, open resources, public courses, and peer communities.",
+                  skills: ["Core Domain Execution", "Consistent Daily Practice", "Progress Review"],
+                  foundational: ["Structured planning", "Consistency & follow-through"],
+                  toDevelop: ["Applied execution", "Adaptive troubleshooting"],
+              };
+
+        const isGenericStep = (val?: string) => !val || /^(step|phase|milestone)\s*\d*[:.\-]?$/i.test(val.trim());
+        const isGenericOutcome = (val?: string) => !val || /^outcome\s*\d*[:.\-]?$/i.test(val.trim());
+        const formatActionLine = (text?: string) => {
+            const clean = (text || "").replace(/\s+/g, " ").trim();
+            if (!clean) return "";
+            const first = clean.split(/[.!?]/)[0]?.trim() || clean;
+            return first.length > 85 ? `${first.slice(0, 82).trim()}...` : first;
+        };
+
         // Compute 1. Time Required
         const completionTime =
             found.expectedTimeline ||
             (found.steps && found.steps[found.steps.length - 1]?.timeframe) ||
             (t === "optimistic" ? "3 to 6 months" : t === "realistic" ? "6 to 12 months" : "12 to 18 months");
 
-        const milestones = (found.steps || []).map((st) => `${st.timeframe ? `[${st.timeframe}] ` : ""}${st.title}`).slice(0, 4);
+        const milestones = (found.steps || [])
+            .map((st, idx) => {
+                const actionText = !isGenericStep(st.title)
+                    ? st.title
+                    : formatActionLine(st.whatToDo || st.description) || `Action ${idx + 1}`;
+                return `${st.timeframe ? `[${st.timeframe}] ` : ""}${actionText}`;
+            })
+            .slice(0, 4);
 
         const dailyCommitment =
             decision.timeAvailable
@@ -143,18 +223,17 @@ export const buildScenarioComparisonMatrix = (
             typeof decision.budget === "number" && decision.budget > 0
                 ? `$${decision.budget.toLocaleString()}`
                 : t === "optimistic"
-                ? "$100 - $300 (Fast tools & certifications)"
+                ? "$100 - $300 (Fast-track tools & resources)"
                 : t === "realistic"
-                ? "$0 - $100 (Affordable courses & materials)"
-                : "Free ($0 - using free open resources)";
+                ? "$0 - $100 (Affordable everyday resources)"
+                : "Free ($0 - using free & zero-cost habits)";
 
         const keyExpenses =
             found.requiredResources && found.requiredResources.length > 0
                 ? found.requiredResources.slice(0, 3)
-                : ["Standard learning & software access", "Portfolio hosting / basic equipment"];
+                : domainDefaults.expenses;
 
-        const lowCostAlternatives =
-            "Free official documentation, open-source tools, public YouTube courses, and community forums.";
+        const lowCostAlternatives = domainDefaults.lowCost;
 
         // Compute 3. Difficulty
         let diffLevel: "Beginner-Friendly" | "Intermediate" | "Advanced" = "Intermediate";
@@ -165,7 +244,7 @@ export const buildScenarioComparisonMatrix = (
             diffReason = "High pace requiring uninterrupted focus, fast milestones, and strict daily consistency.";
         } else if (t === "realistic") {
             diffLevel = "Intermediate";
-            diffReason = "Practical pacing allowing room for normal setbacks, everyday responsibilities, and steady compound learning.";
+            diffReason = "Practical pacing allowing room for normal setbacks, everyday responsibilities, and steady compound progress.";
         } else {
             diffLevel = "Beginner-Friendly";
             diffReason = "Slower and more forgiving pace that prioritizes fundamentals, low budget, and emotional resilience over speed.";
@@ -174,7 +253,13 @@ export const buildScenarioComparisonMatrix = (
         // Compute 4. Potential Outcomes
         const achievements =
             found.outcomes && found.outcomes.length > 0
-                ? found.outcomes.map((o) => o.title).slice(0, 3)
+                ? found.outcomes
+                      .map((o, idx) =>
+                          !isGenericOutcome(o.title)
+                              ? o.title
+                              : formatActionLine(o.description) || `Projected outcome ${idx + 1}`
+                      )
+                      .slice(0, 3)
                 : found.advantages && found.advantages.length > 0
                 ? found.advantages.slice(0, 3)
                 : [decision.goal || "Target milestone achieved."];
@@ -182,12 +267,12 @@ export const buildScenarioComparisonMatrix = (
         const expectedProgress =
             found.outcomes && found.outcomes[0]?.description
                 ? found.outcomes[0].description.slice(0, 160)
-                : `Progressively build skills and confidence towards ${decision.goal || "your primary goal"}.`;
+                : `Progressively build momentum towards ${decision.goal || "your primary goal"}.`;
 
         const opportunities =
             found.advantages && found.advantages.length > 0
                 ? found.advantages.slice(0, 3)
-                : ["Strong portfolio pieces", "Career growth", "Mastered core competencies"];
+                : domainDefaults.skills;
 
         // Compute 5. Major Risks
         const challenges =
@@ -205,7 +290,7 @@ export const buildScenarioComparisonMatrix = (
             t === "optimistic"
                 ? "Falling behind on ambitious weekly targets if life events intervene."
                 : t === "realistic"
-                ? "Balancing day-to-day workload with study or practice blocks."
+                ? "Balancing day-to-day workload with daily focus blocks."
                 : "Taking too long to complete early milestones due to caution.";
 
         const backupPlan =
@@ -217,17 +302,18 @@ export const buildScenarioComparisonMatrix = (
                 : "Break tasks into tiny 15-minute daily micro-habits to rebuild momentum.");
 
         // Compute 6. Required Skills
-        const skillsNeeded =
-            (found.steps || []).map((s) => s.title).slice(0, 3).length > 0
-                ? (found.steps || []).map((s) => s.title).slice(0, 3)
-                : ["Core domain knowledge", "Hands-on project building", "Effective time-blocking"];
+        const stepSkillLabels = (found.steps || [])
+            .map((s) => (!isGenericStep(s.title) ? s.title : formatActionLine(s.whatToDo || s.description)))
+            .filter(Boolean)
+            .slice(0, 3);
+        const skillsNeeded = stepSkillLabels.length > 0 ? stepSkillLabels : domainDefaults.skills;
 
-        const foundationalSkills = ["Basic problem-solving", "Curiosity & consistency", "Reading documentation"];
+        const foundationalSkills = domainDefaults.foundational;
 
         const skillsToDevelop =
             found.requiredResources && found.requiredResources.length > 0
                 ? found.requiredResources.slice(0, 3)
-                : ["Hands-on project execution", "Deep focus habits", "Independent troubleshooting"];
+                : domainDefaults.toDevelop;
 
         return {
             type: t,

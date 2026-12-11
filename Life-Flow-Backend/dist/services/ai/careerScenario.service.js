@@ -6,11 +6,24 @@ const jobResearch_service_1 = require("../jobResearch.service");
  * Checks whether an incoming decision is career-related.
  */
 const isCareerDecision = (category, title, goal) => {
-    const text = `${category || ""} ${title || ""} ${goal || ""}`.toLowerCase();
-    const cat = (category || "").toLowerCase();
+    const cat = (category || "").trim().toLowerCase();
+    // Explicit non-career categories must always use their own domain engine,
+    // even if the user's title/goal mentions words like "developer", "designer", or "job".
+    if (cat.includes("relationship") ||
+        cat.includes("health") ||
+        cat.includes("wellbeing") ||
+        cat.includes("money") ||
+        cat.includes("finance") ||
+        cat.includes("education") ||
+        cat.includes("lifestyle") ||
+        cat.includes("business") ||
+        cat.includes("venture")) {
+        return false;
+    }
     if (cat.includes("career") || cat.includes("job") || cat.includes("profession")) {
         return true;
     }
+    const text = `${title || ""} ${goal || ""}`.toLowerCase();
     const careerKeywords = [
         "developer",
         "engineer",

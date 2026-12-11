@@ -202,24 +202,47 @@ export function CareerScenarioStudioView({
         },
       ]
     }
+    const isSoftwareRole = /\b(software|developer|engineer|coding|programming|backend|frontend|full stack|devops|data|ai|ml|cyber)\b/i.test(roleLower)
+    if (isSoftwareRole) {
+      return [
+        {
+          title: "Designing Data-Intensive Applications",
+          author: "Martin Kleppmann",
+          whyItHelps: "Builds deep architectural intuition for databases, caching, distributed systems, and scalability interviews.",
+          keyChapters: ["Data Models & Query Languages", "Replication & Partitioning", "Consistency & Consensus"],
+        },
+        {
+          title: "Cracking the Coding Interview",
+          author: "Gayle Laakmann McDowell",
+          whyItHelps: "Structured problem-solving frameworks for DSA, technical screening, and behavioral storytelling.",
+          keyChapters: ["Big-O Notation", "Core Data Structures", "Behavioral STAR Method"],
+        },
+        {
+          title: "Clean Code",
+          author: "Robert C. Martin",
+          whyItHelps: "Sharpens code quality, SOLID design principles, and refactoring clarity expected in live coding rounds.",
+          keyChapters: ["Meaningful Names & Functions", "Error Handling", "Unit Tests"],
+        },
+      ]
+    }
     return [
       {
-        title: "Designing Data-Intensive Applications",
-        author: "Martin Kleppmann",
-        whyItHelps: "Builds deep architectural intuition for databases, caching, distributed systems, and scalability interviews.",
-        keyChapters: ["Data Models & Query Languages", "Replication & Partitioning", "Consistency & Consensus"],
+        title: "So Good They Can't Ignore You",
+        author: "Cal Newport",
+        whyItHelps: `Practical framework for building rare, valuable skills and measurable proof-of-work in ${decisionTitle || "your target field"}.`,
+        keyChapters: ["Career Capital", "Deliberate Practice", "The Control Trap"],
       },
       {
-        title: "Cracking the Coding Interview",
-        author: "Gayle Laakmann McDowell",
-        whyItHelps: "Structured problem-solving frameworks for DSA, technical screening, and behavioral storytelling.",
-        keyChapters: ["Big-O Notation", "Core Data Structures", "Behavioral STAR Method"],
+        title: "Never Split the Difference",
+        author: "Chris Voss",
+        whyItHelps: "High-stakes communication, active listening, and offer negotiation strategies for interviews and stakeholder rounds.",
+        keyChapters: ["Tactical Empathy", "Calibrated Questions", "Bargaining & Execution"],
       },
       {
-        title: "Clean Code",
-        author: "Robert C. Martin",
-        whyItHelps: "Sharpens code quality, SOLID design principles, and refactoring clarity expected in live coding rounds.",
-        keyChapters: ["Meaningful Names & Functions", "Error Handling", "Unit Tests"],
+        title: "The 2-Hour Job Search",
+        author: "Steve Dalton",
+        whyItHelps: "Systematic outreach, informational interviewing, and referral conversion for landing interviews faster.",
+        keyChapters: ["LAMP List Prioritization", "Informational Interviews", "Follow-Up Cadence"],
       },
     ]
   }, [interviewPrep, decisionTitle, goal])

@@ -351,11 +351,22 @@ interface DomainResource {
 
 function getDomainResources(title: string, goal: string, category: string): DomainResource {
   const q = `${title} ${goal} ${category}`.toLowerCase()
-  const cat = (category || "").toLowerCase()
+  const cat = (category || "").trim().toLowerCase()
+  const isExplicitCategory =
+    cat.includes("relationship") ||
+    cat.includes("health") ||
+    cat.includes("wellbeing") ||
+    cat.includes("finance") ||
+    cat.includes("money") ||
+    cat.includes("lifestyle") ||
+    cat.includes("business") ||
+    cat.includes("venture") ||
+    cat.includes("education") ||
+    cat.includes("career")
   const isCareerOrEducation = cat.includes("career") || cat.includes("education")
 
   // 1. Relationships & Family
-  if (/\b(relationship|relationships|partner|marriage|dating|couple|family|spouse|friendship|co-living|relocate together)\b/i.test(q) || cat.includes("relationship")) {
+  if (cat.includes("relationship") || (!isExplicitCategory && /\b(relationship|relationships|partner|marriage|dating|couple|family|spouse|friendship|co-living|relocate together)\b/i.test(q))) {
     return {
       domainName: "Relationship Harmony & Shared Living",
       marketSummary: "Evidence-based relationship research (Gottman Institute, NVC) emphasizes shared values, financial transparency, and constructive conflict habits.",
@@ -395,7 +406,7 @@ function getDomainResources(title: string, goal: string, category: string): Doma
   }
 
   // 2. Health & Wellbeing / Vitality
-  if (/\b(health|fitness|wellness|wellbeing|weight|nutrition|workout|mental health|sleep|diet|exercise|therapy|marathon|gym)\b/i.test(q) || cat.includes("health") || cat.includes("wellbeing")) {
+  if (cat.includes("health") || cat.includes("wellbeing") || (!isExplicitCategory && /\b(health|fitness|wellness|wellbeing|weight|nutrition|workout|mental health|sleep|diet|exercise|therapy|marathon|gym)\b/i.test(q))) {
     return {
       domainName: "Health, Vitality & Wellness Protocol",
       marketSummary: "Clinical health research confirms that progressive strength training, whole food nutrition, and 7-9 hours of restorative sleep create compound lifelong vitality.",
@@ -435,7 +446,7 @@ function getDomainResources(title: string, goal: string, category: string): Doma
   }
 
   // 3. Money & Finance / Wealth
-  if (/\b(money|finance|financial|investing|investment|savings|debt|budget|wealth|portfolio|stocks|crypto|emergency fund)\b/i.test(q) || cat.includes("finance") || cat.includes("money")) {
+  if (cat.includes("finance") || cat.includes("money") || (!isExplicitCategory && /\b(money|finance|financial|investing|investment|savings|debt|budget|wealth|portfolio|stocks|crypto|emergency fund)\b/i.test(q))) {
     return {
       domainName: "Personal Finance & Wealth Architecture",
       marketSummary: "Long-term financial independence is driven by savings rate, debt elimination, low-cost index compounding, and systematic budgeting.",
@@ -475,7 +486,7 @@ function getDomainResources(title: string, goal: string, category: string): Doma
   }
 
   // 4. Lifestyle & Intentional Living
-  if (/\b(lifestyle|habit|habits|travel|work-life|work life|minimalism|routine|hobby|digital nomad)\b/i.test(q) || cat.includes("lifestyle")) {
+  if (cat.includes("lifestyle") || (!isExplicitCategory && /\b(lifestyle|habit|habits|travel|work-life|work life|minimalism|routine|hobby|digital nomad)\b/i.test(q))) {
     return {
       domainName: "Intentional Lifestyle & Daily Energy Design",
       marketSummary: "Designing daily routines around circadian energy peaks and ruthless elimination of low-value distractions compounds personal fulfillment.",
@@ -517,7 +528,8 @@ function getDomainResources(title: string, goal: string, category: string): Doma
   // 5. Business & Ventures / Culinary & Bakery / Cafe / Retail / Startup
   if (
     cat.includes("business") ||
-    /\b(bakery|bake|baking|bread|sourdough|artisan|pastry|cafe|coffee|restaurant|food|culinary|catering|startup|business|venture|ventures|e-commerce|ecommerce|store|shop|boutique|retail|product manager|saas|agency|marketing|sales|freelance|entrepreneur)\b/i.test(q)
+    cat.includes("venture") ||
+    (!isExplicitCategory && /\b(bakery|bake|baking|bread|sourdough|artisan|pastry|cafe|coffee|restaurant|food|culinary|catering|startup|business|venture|ventures|e-commerce|ecommerce|store|shop|boutique|retail|product manager|saas|agency|marketing|sales|freelance|entrepreneur)\b/i.test(q))
   ) {
     // Culinary / Bakery / Cafe / Food Business specifically
     if (/\b(bakery|bake|baking|bread|sourdough|artisan|pastry|cafe|coffee|restaurant|food|culinary|catering)\b/i.test(q)) {
@@ -599,7 +611,7 @@ function getDomainResources(title: string, goal: string, category: string): Doma
   }
 
   // 6. Higher Education & Competitive Exams
-  if (cat.includes("education") || /\b(masters|study abroad|exam|upsc|gre|toefl|ielts|phd|gate|mba|college|university)\b/i.test(q)) {
+  if (cat.includes("education") || (!isExplicitCategory && /\b(masters|study abroad|exam|upsc|gre|toefl|ielts|phd|gate|mba|college|university)\b/i.test(q))) {
     return {
       domainName: "Higher Education & Competitive Exam Prep",
       marketSummary: "Admissions committees and examiners reward diagnostic preparation, high mock frequency, and strong SOP narratives.",
@@ -935,8 +947,20 @@ export function AIStudioPage() {
   const scenarioList = scenarios || []
 
   const hasCareerData = useMemo(() => {
+    const c = (category || "").toLowerCase()
+    const isExplicitNonCareer =
+      c.includes("relationship") ||
+      c.includes("health") ||
+      c.includes("wellbeing") ||
+      c.includes("money") ||
+      c.includes("finance") ||
+      c.includes("education") ||
+      c.includes("lifestyle") ||
+      c.includes("business") ||
+      c.includes("venture")
+    if (isExplicitNonCareer) return false
     return (
-      (category || "").toLowerCase().includes("career") ||
+      c.includes("career") ||
       scenarioList.some((s) => s.learningRoadmap || s.interviewPreparation || s.opportunitiesAndBackup)
     )
   }, [category, scenarioList])
@@ -1553,26 +1577,42 @@ export function AIStudioPage() {
                       <p style={{ fontSize: 13, color: "#5c554b", margin: 0, lineHeight: 1.5 }}>
                         {decisionOverview?.whatWeKnow || (context ? `Current situation: ${context}` : "Starting from your current everyday schedule.")}
                       </p>
-                      {decisionOverview?.assumptions && decisionOverview.assumptions.length > 0 && (
-                        <div style={{ marginTop: 8 }}>
-                          <span style={{ fontSize: 11, fontWeight: 600, color: "#776f63" }}>Key Assumptions:</span>
-                          <ul style={{ margin: "4px 0 0 16px", padding: 0, fontSize: 12, color: "#6f685d" }}>
-                            {decisionOverview.assumptions.map((item, aIdx) => (
-                              <li key={aIdx}>{item}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      {decisionOverview?.missingDetails && decisionOverview.missingDetails.length > 0 && (
-                        <div style={{ marginTop: 8 }}>
-                          <span style={{ fontSize: 11, fontWeight: 600, color: "#776f63" }}>Helpful details to keep in mind:</span>
-                          <ul style={{ margin: "4px 0 0 16px", padding: 0, fontSize: 12, color: "#6f685d" }}>
-                            {decisionOverview.missingDetails.map((item, mIdx) => (
-                              <li key={mIdx}>{item}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
+                      {(() => {
+                        const assumptionsList = Array.isArray(decisionOverview?.assumptions)
+                          ? decisionOverview.assumptions
+                          : typeof decisionOverview?.assumptions === "string" && (decisionOverview.assumptions as string).trim()
+                            ? [(decisionOverview.assumptions as string).trim()]
+                            : []
+                        if (!assumptionsList.length) return null
+                        return (
+                          <div style={{ marginTop: 8 }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: "#776f63" }}>Key Assumptions:</span>
+                            <ul style={{ margin: "4px 0 0 16px", padding: 0, fontSize: 12, color: "#6f685d" }}>
+                              {assumptionsList.map((item, aIdx) => (
+                                <li key={aIdx}>{typeof item === "string" ? item : JSON.stringify(item)}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )
+                      })()}
+                      {(() => {
+                        const missingList = Array.isArray(decisionOverview?.missingDetails)
+                          ? decisionOverview.missingDetails
+                          : typeof decisionOverview?.missingDetails === "string" && (decisionOverview.missingDetails as string).trim()
+                            ? [(decisionOverview.missingDetails as string).trim()]
+                            : []
+                        if (!missingList.length) return null
+                        return (
+                          <div style={{ marginTop: 8 }}>
+                            <span style={{ fontSize: 11, fontWeight: 600, color: "#776f63" }}>Helpful details to keep in mind:</span>
+                            <ul style={{ margin: "4px 0 0 16px", padding: 0, fontSize: 12, color: "#6f685d" }}>
+                              {missingList.map((item, mIdx) => (
+                                <li key={mIdx}>{typeof item === "string" ? item : JSON.stringify(item)}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )
+                      })()}
                     </div>
                   </div>
 
@@ -1601,39 +1641,41 @@ export function AIStudioPage() {
                       <p className="scenario-box-summary">{scenario.description}</p>
 
                       {/* Main Advantages, Challenges, Resources Grid */}
-                      {(Boolean(scenario.advantages?.length) || Boolean(scenario.challenges?.length) || Boolean(scenario.requiredResources?.length)) && (
+                      {(Array.isArray(scenario.advantages) && scenario.advantages.length > 0 ||
+                        Array.isArray(scenario.challenges) && scenario.challenges.length > 0 ||
+                        Array.isArray(scenario.requiredResources) && scenario.requiredResources.length > 0) && (
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12, margin: "14px 0" }}>
-                          {Boolean(scenario.advantages?.length) && (
+                          {Array.isArray(scenario.advantages) && scenario.advantages.length > 0 && (
                             <div style={{ background: "#f8fbf6", border: "1px solid #dceed6", borderRadius: 8, padding: 12 }}>
                               <strong style={{ fontSize: 11, color: "#2e7d32", display: "block", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.5 }}>
                                 Main Advantages
                               </strong>
                               <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, color: "#3f5e3b", lineHeight: 1.5 }}>
-                                {scenario.advantages?.map((adv, idx) => (
+                                {scenario.advantages.map((adv, idx) => (
                                   <li key={idx} style={{ marginBottom: 4 }}>{adv}</li>
                                 ))}
                               </ul>
                             </div>
                           )}
-                          {Boolean(scenario.challenges?.length) && (
+                          {Array.isArray(scenario.challenges) && scenario.challenges.length > 0 && (
                             <div style={{ background: "#fef8f6", border: "1px solid #f6ded5", borderRadius: 8, padding: 12 }}>
                               <strong style={{ fontSize: 11, color: "#c62828", display: "block", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.5 }}>
                                 Main Challenges
                               </strong>
                               <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, color: "#6e3f36", lineHeight: 1.5 }}>
-                                {scenario.challenges?.map((chl, idx) => (
+                                {scenario.challenges.map((chl, idx) => (
                                   <li key={idx} style={{ marginBottom: 4 }}>{chl}</li>
                                 ))}
                               </ul>
                             </div>
                           )}
-                          {Boolean(scenario.requiredResources?.length) && (
+                          {Array.isArray(scenario.requiredResources) && scenario.requiredResources.length > 0 && (
                             <div style={{ background: "#fbfaf8", border: "1px solid #ece4d6", borderRadius: 8, padding: 12 }}>
                               <strong style={{ fontSize: 11, color: "#8c6e3b", display: "block", marginBottom: 6, textTransform: "uppercase", letterSpacing: 0.5 }}>
                                 Required Resources
                               </strong>
                               <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, color: "#5c503b", lineHeight: 1.5 }}>
-                                {scenario.requiredResources?.map((res, idx) => (
+                                {scenario.requiredResources.map((res, idx) => (
                                   <li key={idx} style={{ marginBottom: 4 }}>{res}</li>
                                 ))}
                               </ul>
